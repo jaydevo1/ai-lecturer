@@ -940,3 +940,54 @@ body.controls-hidden .stage { aspect-ratio: auto; height: calc(100svh - var(--to
   .subtitle { left: 50%; right: auto; transform: translateX(-50%); width: min(80%, 900px); bottom: 3%; }
 }
 @media (prefers-reduced-motion: reduce) { .board-inner.page-in { animation: none; } }
+
+
+/* =========================================================
+   BATCH 4: computer = the WHOLE classroom picture (nothing cut), soft edges, see-through top bar,
+   quick Lecturer / Voice buttons; phone = first-time hint pointing at the gear.
+   ========================================================= */
+.stage-fill, .quick-sel { display: none; }
+
+@media (min-width: 800px) {
+  /* the picture is never cropped: it is as big as the window allows and the empty strips at the sides are a soft blurred copy of the room */
+  .stage-fill { display: block; position: absolute; inset: -6%; z-index: 0; background: url(images/board-desktop.webp) center / cover; filter: blur(26px); }
+  .stage { height: calc(100vh - var(--ctrl-h, 200px)); background: #cfd5de; }
+  body.controls-hidden .stage { height: 100vh; }
+  .photo { width: min(100cqw, 150cqh); aspect-ratio: 3 / 2; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+
+  /* the top bar floats over the picture: see-through, turns normal when the mouse is over it */
+  .topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 30; padding: 12px 28px 26px; border-bottom: 0;
+            background: linear-gradient(rgba(10, 14, 30, 0.62), rgba(10, 14, 30, 0)); transition: background 0.2s; }
+  .topbar .topbar-label, .topbar .topbar-title, .topbar .progress-text { color: #fff; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55); }
+  .topbar .progress-track { background: rgba(255, 255, 255, 0.35); }
+  .topbar:hover, body:not(.controls-hidden) .topbar { background: var(--card); border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+  .topbar:hover .topbar-label, .topbar:hover .progress-text,
+  body:not(.controls-hidden) .topbar .topbar-label, body:not(.controls-hidden) .topbar .progress-text { color: var(--muted); text-shadow: none; }
+  .topbar:hover .topbar-title, body:not(.controls-hidden) .topbar .topbar-title { color: var(--ink); text-shadow: none; }
+  .topbar:hover .progress-track, body:not(.controls-hidden) .topbar .progress-track { background: var(--line); }
+  .topbar .contents-link { background: rgba(255, 255, 255, 0.2); border-color: rgba(255, 255, 255, 0.45); color: #fff; }
+  .topbar:hover .contents-link, body:not(.controls-hidden) .topbar .contents-link { background: var(--card2); border-color: var(--line); color: var(--ink); }
+  /* controls showing: the bar is a normal solid bar and the picture sits below it, so nothing is covered */
+  body:not(.controls-hidden) .stage-wrap { padding-top: var(--topbar-h, 80px); }
+  body:not(.controls-hidden) .stage { height: calc(100vh - var(--topbar-h, 80px) - var(--ctrl-h, 200px)); }
+
+  .quick-sel { display: inline-block; padding: 7px 12px; border-radius: 99px; font-size: 0.8rem; font-weight: 600; font-family: inherit;
+               background: rgba(255, 255, 255, 0.2); color: #fff; border: 1px solid rgba(255, 255, 255, 0.45); cursor: pointer; }
+  .quick-sel[hidden] { display: none; }
+  .quick-sel option { color: #1c2340; background: #fff; }
+  .topbar:hover .quick-sel, body:not(.controls-hidden) .topbar .quick-sel { background: var(--card2); color: var(--ink); border-color: var(--line); }
+}
+
+/* ---- first-time hint near the gear (phone) ---- */
+.coach { position: fixed; z-index: 60; max-width: 220px; padding: 9px 13px; border-radius: 14px; background: #1c2340; color: #fff;
+         font-size: 0.82rem; font-weight: 600; line-height: 1.3; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+         opacity: 0; transform: translateY(6px) scale(0.94); transition: opacity 0.28s, transform 0.28s; pointer-events: none; }
+.coach.is-on { opacity: 1; transform: none; }
+.coach::after { content: ""; position: absolute; bottom: -6px; right: 22px; width: 12px; height: 12px; background: #1c2340; transform: rotate(45deg); }
+.coach[hidden] { display: none; }
+.btn-gear.gear-glow { animation: gearGlow 1.2s ease-in-out infinite; }
+@keyframes gearGlow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(91, 108, 255, 0.0); }
+  50% { box-shadow: 0 0 0 7px rgba(91, 108, 255, 0.35); border-color: #5b6cff; }
+}
+@media (prefers-reduced-motion: reduce) { .btn-gear.gear-glow { animation: none; box-shadow: 0 0 0 4px rgba(91, 108, 255, 0.35); } }

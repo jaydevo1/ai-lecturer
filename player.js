@@ -1539,3 +1539,105 @@ loadLesson();
     try { localStorage.setItem("lecturerTheme", sel.value); } catch (e) { /* fine */ }
   });
 })();
+
+
+/* ---------- computer: quick Lecturer / Voice buttons in the top bar (copies of the Settings ones, kept in sync) ---------- */
+(function setupQuickSettings() {
+  const ql = document.getElementById("quickLecturer");
+  const qv = document.getElementById("quickVoice");
+  const sl = document.getElementById("lecturerSelect");
+  const sv = document.getElementById("voiceMode");
+  const row = document.getElementById("voiceModeRow");
+  if (!ql || !sl) return;
+
+  if (qv && sv) {
+    Array.from(sv.options).forEach(function (o) {
+      const copy = document.createElement("option");
+      copy.value = o.value;
+      copy.textContent = "Voice: " + o.textContent.trim();
+      qv.append(copy);
+    });
+  }
+
+  function pull() {
+    ql.value = sl.value;
+    if (qv && sv) {
+      qv.value = sv.value;
+      qv.hidden = !row || row.hidden;     // only when the server has the natural voice switched on
+    }
+  }
+  ql.addEventListener("change", function () { sl.value = ql.value; sl.dispatchEvent(new Event("change")); });
+  sl.addEventListener("change", pull);
+  if (qv && sv) {
+    qv.addEventListener("change", function () { sv.value = qv.value; sv.dispatchEvent(new Event("change")); });
+    sv.addEventListener("change", pull);
+    if (row) new MutationObserver(pull).observe(row, { attributes: true, attributeFilter: ["hidden"] });
+  }
+  const gear = document.getElementById("btnGear");
+  if (gear) gear.addEventListener("click", pull);
+  pull();
+  setTimeout(pull, 800);        // the lecturer is picked from the phone's voices a moment after the page opens
+  setTimeout(pull, 2500);
+})();
+
+
+/* ---------- phone: first-time hint ("Change the lecturer here", "Pick a voice here") ----------
+   Small messages pop up above the Settings (gear) button while it glows. It shows on the first 3 visits
+   to the classroom and stops for good once the learner has opened Settings. */
+(function setupFirstTimeHint() {
+  const gear = document.getElementById("btnGear");
+  const coach = document.getElementById("coach");
+  if (!gear || !coach) return;
+  if (window.matchMedia("(min-width: 800px)").matches) return;      // computers have the quick buttons instead
+
+  function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* fine */ } }
+
+  function stopHint() {
+    set("coachDone", "1");
+    gear.classList.remove("gear-glow");
+    coach.classList.remove("is-on");
+    coach.hidden = true;
+    clearAll();
+  }
+  gear.addEventListener("click", stopHint);
+
+  if (get("coachDone") === "1") return;
+  const seen = parseInt(get("coachCount") || "0", 10) || 0;
+  if (seen >= 3) return;
+  set("coachCount", String(seen + 1));
+
+  const messages = [
+    "Tap here to change the lecturer",
+    "Pick a voice you like here",
+    "Everything you can change is in this button"
+  ];
+  const timers = [];
+  function clearAll() { timers.forEach(clearTimeout); timers.length = 0; }
+  function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+
+  function place() {
+    const r = gear.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > window.innerHeight) return false;      // the gear is off the screen (page scrolled)
+    coach.style.right = Math.max(8, window.innerWidth - r.right - 4) + "px";
+    coach.style.bottom = (window.innerHeight - r.top + 12) + "px";
+    return true;
+  }
+
+  function show(i) {
+    if (i >= messages.length) { gear.classList.remove("gear-glow"); coach.hidden = true; return; }
+    if (document.body.classList.contains("controls-hidden")) return;   // controls are hidden: nothing to point at
+    coach.textContent = messages[i];
+    coach.hidden = false;
+    if (!place()) { coach.hidden = true; return; }
+    requestAnimationFrame(function () { coach.classList.add("is-on"); });
+    later(function () { coach.classList.remove("is-on"); }, 2600);
+    later(function () { show(i + 1); }, 3200);
+  }
+
+  later(function () {
+    if (document.body.classList.contains("controls-hidden")) return;
+    gear.classList.add("gear-glow");
+    show(0);
+  }, 1800);
+})();

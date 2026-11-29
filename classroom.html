@@ -24,6 +24,12 @@
       <!-- player.js shows this link only for lessons made from an uploaded document -->
     </div>
     <div class="topbar-tools">
+      <!-- computer only: quick copies of two Settings (they stay in sync with Settings) -->
+      <select class="quick-sel" id="quickLecturer" aria-label="Lecturer">
+        <option value="male">Lecturer: Male</option>
+        <option value="female">Lecturer: Female</option>
+      </select>
+      <select class="quick-sel" id="quickVoice" aria-label="Voice type" hidden></select>
       <a class="contents-link" id="contentsLink" href="outline.html" hidden>Contents</a>
       <button class="chip chip-end" type="button">End</button>
     </div>
@@ -40,6 +46,7 @@
        room background -> board on the wall -> teacher standing -> captions. -->
   <main class="stage-wrap">
     <section class="stage" aria-label="Virtual classroom">
+      <div class="stage-fill" aria-hidden="true"></div>
 
       <!-- 1. ROOM BACKGROUND (decoration only, hidden from screen readers) -->
       <div class="room" aria-hidden="true">
@@ -273,6 +280,7 @@
     </div>
   </section>
 
+  <div class="coach" id="coach" role="status" aria-live="polite" hidden></div>
   <script src="config.js"></script>
   <script src="common.js"></script>
   <script src="player.js"></script>
