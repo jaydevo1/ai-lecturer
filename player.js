@@ -340,6 +340,112 @@ function renderBoard(segment) {
   }
 
   renderMath(boardContentEl);
+  fitBoardSoon(segment);
+}
+
+/* ---------------------------------------------------------
+   KEEP THE BOARD READABLE WITHOUT SCROLLING
+   1) shrink the writing a little, 2) on a wide board put a long list in two ruled columns,
+   3) if it is still too long, write it in pages (the board turns the page by itself while the lecturer talks;
+   the little dots can be tapped). Only long lists and steps are paged; other boards keep their own scroll.
+   --------------------------------------------------------- */
+const boardDotsEl = document.getElementById("boardDots");
+let pageTimer = 0;
+let pageSeq = 0;
+
+function boardFits() { return boardContentEl.scrollHeight <= boardContentEl.clientHeight + 2; }
+
+function clearPages() {
+  clearTimeout(pageTimer);
+  pageSeq++;
+  if (boardDotsEl) { boardDotsEl.hidden = true; boardDotsEl.replaceChildren(); }
+}
+
+function setBoardZoom(z) { boardContentEl.style.setProperty("--bz", String(z)); }
+
+function showBoardPage(items, pages, n, auto) {
+  items.forEach(function (li, i) { li.style.display = (i >= pages[n].from && i < pages[n].to) ? "" : "none"; });
+  boardContentEl.classList.remove("page-in");
+  void boardContentEl.offsetWidth;
+  boardContentEl.classList.add("page-in");
+  boardContentEl.scrollTop = 0;
+  Array.from(boardDotsEl.children).forEach(function (d, i) { d.classList.toggle("is-on", i === n); });
+}
+
+function fitBoard(segment) {
+  clearPages();
+  boardContentEl.classList.remove("cols2");
+  setBoardZoom(1);
+  if (boardFits()) return;
+
+  // 1) shrink a little
+  for (let z = 0.94; z >= 0.8; z -= 0.04) {
+    setBoardZoom(z.toFixed(2));
+    if (boardFits()) return;
+  }
+
+  const list = boardContentEl.querySelector(".board-list, .board-steps");
+  if (!list) { setBoardZoom(0.86); return; }
+
+  // 2) wide board: two columns with a ruled line
+  if (boardContentEl.clientWidth >= 480) {
+    boardContentEl.classList.add("cols2");
+    for (let z = 1; z >= 0.8; z -= 0.05) {
+      setBoardZoom(z.toFixed(2));
+      if (boardFits()) return;
+    }
+    boardContentEl.classList.remove("cols2");
+  }
+
+  // 3) pages
+  setBoardZoom(0.9);
+  const items = Array.from(list.children);
+  if (items.length < 3) return;
+  let perPage = items.length;
+  while (perPage > 1) {
+    items.forEach(function (li, i) { li.style.display = i < perPage ? "" : "none"; });
+    if (boardFits()) break;
+    perPage--;
+  }
+  const pages = [];
+  for (let from = 0; from < items.length; from += perPage) pages.push({ from: from, to: Math.min(from + perPage, items.length) });
+  if (pages.length < 2) { items.forEach(function (li) { li.style.display = ""; }); return; }
+
+  boardDotsEl.replaceChildren();
+  pages.forEach(function (p, n) {
+    const dot = makeEl("button", "board-dot");
+    dot.type = "button";
+    dot.setAttribute("aria-label", "Board page " + (n + 1));
+    dot.addEventListener("click", function () { clearTimeout(pageTimer); pageSeq++; showBoardPage(items, pages, n); });
+    boardDotsEl.append(dot);
+  });
+  boardDotsEl.hidden = false;
+  showBoardPage(items, pages, 0);
+
+  // turn the page by itself, spread over roughly the time the lecturer needs for this section
+  const words = ((segment && segment.speech) || "").split(/\s+/).length;
+  const total = Math.max(8, words / (2.5 * (speechSpeed || 1)));
+  const each = Math.max(4, Math.min(14, total / pages.length)) * 1000;
+  const mySeq = pageSeq;
+  let page = 0;
+  (function turn() {
+    pageTimer = setTimeout(function () {
+      if (mySeq !== pageSeq) return;
+      if (!isPlaying) { turn(); return; }
+      if (page < pages.length - 1) { page++; showBoardPage(items, pages, page); turn(); }
+    }, each);
+  })();
+}
+
+function fitBoardSoon(segment) {
+  const mine = segment;
+  requestAnimationFrame(function () { fitBoard(mine); });
+  // equations (KaTeX) finish drawing a little later and change the height, so measure again
+  [500, 1500].forEach(function (ms) {
+    setTimeout(function () {
+      if (lesson && lesson.segments[current] === mine && !boardDotsEl.children.length) fitBoard(mine);
+    }, ms);
+  });
 }
 
 // Turn $...$ and $$...$$ on the board into real equations. KaTeX loads a moment after the page,
@@ -715,6 +821,8 @@ function segmentSpoken() {
     finishLesson();                       // a quiz re-teach segment ends the lesson when it is done
   } else if (lesson.segments[current].checkAfter) {
     askUnderstanding();                   // "Does that make sense?"
+  } else if (isSoftCheckPoint(current)) {
+    softCheck();                          // "Do you understand?" in the middle of the lesson (does not wait for a tap)
   } else {
     goTo(current + 1);                    // otherwise the next segment
   }
@@ -1062,12 +1170,93 @@ function askUnderstanding() {
   speakOneLine("Does that make sense?", function () {});
 }
 
+/* ---- soft check-ins: while the lesson is running, the lecturer asks about three times ("Jacob, do you understand?").
+        The buttons pop up; if you do nothing for about 3 seconds the lesson simply goes on, and the buttons stay a few
+        more seconds so you can still tap Yes or Explain again. ---- */
+let soft = null;            // { idx, continued, waitTimer, hideTimer }
+let softCount = 0;
+
+function isSoftCheckPoint(i) {
+  const segs = lesson.segments;
+  const seg = segs[i];
+  if (!seg || seg.temp || seg.endsLesson || seg.checkAfter) return false;
+  const n = segs.length;
+  if (n < 5 || i >= n - 1) return false;
+  const k = n >= 8 ? 4 : 3;                        // 3 check-ins in a normal topic, 2 in a short one
+  for (let m = 1; m < k; m++) {
+    if (i === Math.floor((n * m) / k) - 1) return true;
+  }
+  return false;
+}
+
+function softLine() {
+  const name = (typeof getLearnerName === "function" && getLearnerName()) || "";
+  const lines = [
+    name ? name + ", do you understand?" : "Do you understand?",
+    "Does that make sense so far?",
+    "If anything is unclear, just ask me. I am here."
+  ];
+  const line = lines[softCount % lines.length];
+  softCount++;
+  return line;
+}
+
+function clearSoft() {
+  if (soft) { clearTimeout(soft.waitTimer); clearTimeout(soft.hideTimer); }
+  soft = null;
+  const q = document.getElementById("checkQ");
+  if (q) { q.hidden = true; q.textContent = ""; }
+}
+
+function softCheck() {
+  if (!checkBarEl) { goTo(current + 1); return; }
+  clearSoft();
+  const idx = current;
+  const line = softLine();
+  soft = { idx: idx, continued: false, waitTimer: 0, hideTimer: 0 };
+  const q = document.getElementById("checkQ");
+  if (q) { q.textContent = line; q.hidden = false; }
+  checkBarEl.hidden = false;
+  statusEl.textContent = "Checking in...";
+  const mine = soft;
+  speakOneLine(line, function () {
+    if (soft !== mine || mine.continued) return;
+    mine.waitTimer = setTimeout(function () { softContinue(mine); }, 3000);
+  });
+}
+
+function softContinue(mine) {
+  if (soft !== mine || mine.continued) return;
+  mine.continued = true;
+  if (!isPlaying) { clearSoft(); closeCheck(); return; }
+  goTo(mine.idx + 1);                              // goTo hides the bar, so put it back for a few seconds
+  soft = mine;
+  checkBarEl.hidden = false;
+  const q = document.getElementById("checkQ");
+  if (q) q.hidden = false;
+  mine.hideTimer = setTimeout(function () { if (soft === mine) closeCheck(); }, 6000);
+}
+
 function closeCheck() {
   checkOpen = false;
+  clearSoft();
   if (checkBarEl) checkBarEl.hidden = true;
 }
 
 function checkYes() {
+  if (soft) {
+    const mine = soft;
+    if (!mine.continued) {
+      stopSpeaking();
+      clearTimeout(mine.waitTimer);
+      mine.continued = true;
+      closeCheck();
+      goTo(mine.idx + 1);
+    } else {
+      closeCheck();
+    }
+    return;
+  }
   if (!checkOpen) return;
   closeCheck();
   stopSpeaking();
@@ -1079,6 +1268,14 @@ function checkYes() {
 }
 
 function checkNo() {
+  if (soft) {
+    const idx = soft.idx;
+    closeCheck();
+    stopSpeaking();
+    if (current !== idx) showSegment(idx, false);   // explain the part he asked about, not the next one
+    askLecturer("simpler", "");
+    return;
+  }
   if (!checkOpen) return;
   closeCheck();
   stopSpeaking();
@@ -1288,8 +1485,12 @@ loadLesson();
   function measureTopbar() {
     if (topbarEl) document.documentElement.style.setProperty("--topbar-h", topbarEl.offsetHeight + "px");
   }
+  function measureCtrl() {
+    if (!document.body.classList.contains("controls-hidden")) document.documentElement.style.setProperty("--ctrl-h", controlsEl.offsetHeight + "px");
+  }
   measureTopbar();
-  window.addEventListener("resize", measureTopbar);
+  measureCtrl();
+  window.addEventListener("resize", function () { measureTopbar(); measureCtrl(); });
 
   const bigScreen = window.matchMedia("(min-width: 800px) and (hover: hover)").matches;
   let saved = null;
@@ -1302,6 +1503,7 @@ loadLesson();
     toggleEl.setAttribute("aria-label", hidden ? "Show controls" : "Hide controls");
     if (!hidden) controlsEl.classList.remove("is-open");
     measureTopbar();
+    measureCtrl();
   }
   apply();
 
@@ -1323,5 +1525,17 @@ loadLesson();
     const sheetOpen = sheetEl && !sheetEl.hidden;
     if (event.clientY > window.innerHeight - 70) controlsEl.classList.add("is-open");
     else if (!typing && !sheetOpen && !controlsEl.matches(":hover")) controlsEl.classList.remove("is-open");
+  });
+})();
+
+
+/* ---------- Light / Dark switch for the classroom (saved on this device) ---------- */
+(function setupThemeSwitch() {
+  const sel = document.getElementById("themeSelect");
+  if (!sel) return;
+  sel.value = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+  sel.addEventListener("change", function () {
+    document.documentElement.setAttribute("data-theme", sel.value);
+    try { localStorage.setItem("lecturerTheme", sel.value); } catch (e) { /* fine */ }
   });
 })();

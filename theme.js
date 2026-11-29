@@ -35,7 +35,7 @@
     top.className = "shell-top";
     var brand = document.createElement("a");
     brand.className = "shell-brand"; brand.href = "generate.html";
-    brand.innerHTML = 'Jay <span>Devo</span> · Lecturer';
+    brand.innerHTML = '<img class="shell-logo" src="images/noveda-icon.svg" alt="" width="26" height="26"><span>Noveda</span>';
 
     var tools = document.createElement("div");
     tools.className = "shell-tools";

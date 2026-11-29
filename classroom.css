@@ -812,3 +812,131 @@ body.controls-hidden .stage { aspect-ratio: auto; height: calc(100svh - var(--to
   }
 }
 @media (prefers-reduced-motion: reduce) { body.controls-hidden .controls { transition: none; } }
+
+
+/* =========================================================
+   BATCH 3: the lesson is written on the REAL whiteboard in the photo,
+   light classroom (with a dark switch), full-screen photo on computers,
+   no scrolling on the board (shrink, columns, pages).
+   ========================================================= */
+
+/* ---- light theme tokens (the classroom is light by default; Settings has a Light / Dark switch) ---- */
+:root:not([data-theme="dark"]) {
+  --page: #f7f8fc; --card: #ffffff; --card2: #eef1fb; --ink: #1c2340; --muted: #6b7394; --line: #e2e6f3;
+  --board: #4a63e7; --glass-accent: #4a63e7;
+  color-scheme: light;
+}
+:root:not([data-theme="dark"]) .stage { box-shadow: 0 10px 30px rgba(20, 30, 60, 0.15); }
+:root:not([data-theme="dark"]) .tile-photo { box-shadow: 0 0 0 4px rgba(74, 99, 231, 0.25), 0 8px 24px rgba(0, 0, 0, 0.25); }
+:root:not([data-theme="dark"]) .chip-end { color: #b3392b; border-color: #f0c4bf; }
+:root:not([data-theme="dark"]) .quiz-panel { background: rgba(20, 30, 60, 0.55); }
+:root:not([data-theme="dark"]) .quiz-option.is-correct { background: #dff1e4; border-color: #2f7a4a; }
+:root:not([data-theme="dark"]) .quiz-option.is-wrong { background: #f8dedb; border-color: #b3392b; }
+:root:not([data-theme="dark"]) .quiz-feedback.is-correct { background: #dff1e4; }
+:root:not([data-theme="dark"]) .quiz-feedback.is-wrong { background: #f8dedb; }
+:root:not([data-theme="dark"]) .quiz-missed-a { color: #2f7a4a; }
+:root:not([data-theme="dark"]) .sheet-card { box-shadow: 0 -12px 40px rgba(20, 30, 60, 0.2); }
+:root:not([data-theme="dark"]) .settings-sheet { background: rgba(20, 30, 60, 0.35); }
+
+/* ---- the photo and the board written on it ---- */
+.stage { background: #cfd5de; }
+.stage::before { background: linear-gradient(180deg, rgba(0, 0, 0, 0) 72%, rgba(8, 12, 24, 0.42)); }
+:root[data-theme="dark"] .photo-img { filter: brightness(0.82) contrast(1.02); }
+
+.photo { position: absolute; left: 0; top: 0; width: 100%; aspect-ratio: 766 / 1264; z-index: 0; }
+.photo-img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; -webkit-user-drag: none; }
+
+/* the board = exactly the white surface of the real whiteboard (measured from the photo) */
+.board {
+  position: absolute; z-index: 2;
+  left: 5.6%; top: 13.8%; width: 88.4%; height: 37%; right: auto;
+  border: 0; border-radius: 0; background: transparent;
+  box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+  padding: clamp(8px, 3cqw, 26px);
+  color: #1d2b4f;
+}
+.board::after { display: none; }
+.board-inner { zoom: var(--bz, 1); overflow-y: auto; scrollbar-width: none; }
+.board-inner::-webkit-scrollbar { display: none; }
+.board-inner.page-in { animation: pageIn 0.35s ease-out; }
+@keyframes pageIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* marker ink on a white board */
+.board-tag, .board-quote-label, .board-source.is-exact { color: #3a64d8; }
+.board-source { color: #5b6a8f; border-color: rgba(29, 43, 79, 0.35); }
+.board-source.is-exact { border-color: #3a64d8; }
+.board-heading { color: #c0392b; letter-spacing: 0.01em; }
+.board-text, .board-list, .board-steps, .board-note { color: #1d2b4f; opacity: 1; }
+.board-list li::before { color: #1f8a5b; }
+.board-quote { border-left-color: #3a64d8; background: rgba(58, 100, 216, 0.08); color: #1d2b4f; }
+.node { background: rgba(58, 100, 216, 0.10); border: 1.5px solid rgba(29, 43, 79, 0.45); color: #1d2b4f; }
+.node-active { border-color: #c0392b; background: rgba(192, 57, 43, 0.12); }
+.board-steps li { color: #1d2b4f; }
+.board-steps li::before { background: rgba(29, 43, 79, 0.14); color: #1d2b4f; }
+.board-steps li.step-now { background: rgba(58, 100, 216, 0.14); }
+.board-steps li.step-now::before { background: #3a64d8; color: #fff; }
+.board-table th, .board-table td { border-color: rgba(29, 43, 79, 0.3); }
+.board-table th { background: rgba(58, 100, 216, 0.15); }
+.board-note { background: rgba(255, 196, 60, 0.25); border-color: rgba(190, 140, 20, 0.5); }
+.board-code { background: rgba(29, 43, 79, 0.07); color: #1d2b4f; }
+.board-formula, .board-inner .katex { color: #1d2b4f; }
+.board-inner > .board-drawing { background: transparent; }
+.board-drawing svg { filter: invert(1) hue-rotate(180deg); }   /* the lecturer's light chalk lines become dark marker lines */
+.board-inner > .board-caption { color: #1d2b4f; }
+
+/* two columns with a ruled line, like a real classroom board (added by player.js only when needed) */
+.board-inner.cols2 .board-list, .board-inner.cols2 .board-steps {
+  column-count: 2; column-gap: 5cqw; column-rule: 2px solid rgba(29, 43, 79, 0.28); display: block;
+}
+.board-inner.cols2 li { break-inside: avoid; margin-bottom: 6px; }
+
+/* page dots (only when a long board is written in pages) */
+.board-dots { position: absolute; right: 10px; bottom: 6px; display: flex; gap: 2px; z-index: 3; }
+.board-dots[hidden] { display: none; }
+.board-dot { width: 22px; height: 22px; padding: 0; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
+.board-dot::after { content: ""; width: 9px; height: 9px; border-radius: 50%; background: rgba(29, 43, 79, 0.28); }
+.board-dot.is-on::after { background: #3a64d8; }
+
+/* phone: moderate text, like the preview */
+.board-tag { font-size: clamp(0.58rem, 2cqw, 0.8rem); }
+.board-heading { font-size: clamp(1.05rem, 5.2cqw, 2rem); margin: 0.1em 0; }
+.board-text { font-size: clamp(0.82rem, 3.3cqw, 1.2rem); }
+.board-list { font-size: clamp(0.8rem, 3.2cqw, 1.1rem); gap: 4px; }
+.board-steps li { font-size: clamp(0.8rem, 3.2cqw, 1.1rem); }
+.board-quote { font-size: clamp(0.78rem, 3cqw, 1.05rem); }
+.board-table { font-size: clamp(0.7rem, 2.6cqw, 1rem); }
+
+/* the question next to the Yes / Explain buttons */
+.check-q { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 14px; border-radius: 99px; background: rgba(10, 15, 30, 0.82); color: #fff; font-size: 0.85rem; font-weight: 600; }
+.check-q[hidden] { display: none; }
+.check-bar { flex-wrap: wrap; max-width: 92%; }
+
+/* phone with the controls hidden: the whole photo, nothing cut off */
+@media (max-width: 799px) {
+  body.controls-hidden .stage { aspect-ratio: 766 / 1264; height: auto; }
+}
+
+/* computer: the photo fills the whole screen like a full-screen video; the board is as big as the screen allows */
+@media (min-width: 800px) {
+  .stage-wrap { padding: 0; }
+  .stage {
+    width: 100%; max-width: none; border-radius: 0; box-shadow: none;
+    aspect-ratio: auto;
+    height: max(calc(100vh - var(--topbar-h, 80px) - var(--ctrl-h, 200px)), 43vw);   /* never so short that the bottom of the board is cut */
+    container-type: size;
+  }
+  body.controls-hidden .stage { width: 100%; aspect-ratio: auto; height: max(calc(100vh - var(--topbar-h, 80px)), 43vw); }
+  .photo { width: max(100cqw, 150cqh); aspect-ratio: 3 / 2; left: 50%; transform: translateX(-50%); }
+  .board { left: 30.7%; top: 4%; width: 54.1%; height: 56.5%; right: auto; padding: clamp(14px, 2.4cqw, 44px); }
+  .board-tag { font-size: clamp(0.7rem, 1.2cqw, 1.1rem); }
+  .board-heading { font-size: clamp(1.4rem, 3cqw, 3.2rem); }
+  .board-text { font-size: clamp(1rem, 1.9cqw, 2rem); }
+  .board-list, .board-steps li { font-size: clamp(0.95rem, 1.8cqw, 1.9rem); }
+  .board-quote { font-size: clamp(0.9rem, 1.7cqw, 1.7rem); }
+  .board-table { font-size: clamp(0.85rem, 1.5cqw, 1.5rem); }
+  .lecturer-tile { right: 4%; bottom: 12%; width: clamp(96px, 11cqw, 150px); }
+  .stage-badge { left: 4%; bottom: 12%; }
+  .check-bar { left: 4%; bottom: 20%; }
+  .subtitle { left: 50%; right: auto; transform: translateX(-50%); width: min(80%, 900px); bottom: 3%; }
+}
+@media (prefers-reduced-motion: reduce) { .board-inner.page-in { animation: none; } }
