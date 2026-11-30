@@ -2621,6 +2621,8 @@ You make exam revision cards, the way good Nigerian NOUN exam summaries are writ
 - NEVER pick: introductions, "in this module/unit you will...", objectives, outlines of topics, examples, everyday illustrations, opinions, vague or filler sentences (for example about accuracy, reliability or consistency), questions, headings, references.
 - "answer" is the ONE key term that the exam question would hide: the technical term, name, type, number or defining phrase (one to four words). Never hide a generic word such as module, unit, topic, following, system, concept, thing, way, use, it. The hidden answer must make the sentence a real exam question that has one clear correct answer. Copy it exactly as written in the sentence.
 - examScore: 1 to 5, how likely this exact fact is to appear in an exam (5 = a definition or key list). Give 4 or 5 only to real exam facts.
+- Prefer SHORT sentences (under about 25 words). If a sentence runs on with examples ("e.g.", "such as", "for example", "including a list"), copy only the first part, up to the point where the main statement is complete, and stop there. The cut part must still be a complete, meaningful sentence in the course's own words. Never copy a long sentence with a list of examples.
+- Never include "the", "a" or "an" inside "answer": leave those words in the sentence.
 - Spread the cards across the whole material. Never use the same sentence twice. Never pick a sentence where the answer appears twice.
 - topic: 2 to 5 words naming the idea.
 `;
@@ -2640,8 +2642,8 @@ function cleanCards(raw, sourceText) {
   const out = [];
   (raw.cards || []).forEach(function (c) {
     const sentence = String(c.sentence || "").replace(/\s+/g, " ").trim();
-    const answer = String(c.answer || "").replace(/\s+/g, " ").trim().replace(/^[\s.,;:]+|[\s.,;:]+$/g, "");
-    if (!sentence || !answer || sentence.length < 25 || sentence.length > 400) return;
+    const answer = String(c.answer || "").replace(/\s+/g, " ").trim().replace(/^[\s.,;:]+|[\s.,;:]+$/g, "").replace(/^(the|a|an)\s+/i, "");
+    if (!sentence || !answer || sentence.length < 25 || sentence.length > 220) return;
     if (answer.split(" ").length > 4 || answer.length > 40 || answer.length < 3) return;
     if (CARD_BAD_ANSWERS.has(answer.toLowerCase()) || CARD_BAD_SENTENCE.test(sentence)) return;
     if (Number(c.examScore) < 4) return;
@@ -2696,7 +2698,7 @@ app.post("/api/cards", async function (req, res) {
 
   const count = Math.min(Math.max(Math.floor(Number(req.body.count)) || 10, 3), 15);
   const avoid = Array.isArray(req.body.avoid) ? req.body.avoid.slice(0, 60).map(function (q) { return String(q).slice(0, 120); }) : [];
-  const key = cacheKey(["cards2", title, sourceText, String(count), String(round), avoid.join("|")]);
+  const key = cacheKey(["cards3", title, sourceText, String(count), String(round), avoid.join("|")]);
   const saved = await readCache(key);
   if (saved) return res.json(Object.assign({}, saved, { cached: true }));
 

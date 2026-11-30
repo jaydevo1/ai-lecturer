@@ -25,8 +25,9 @@ function btn(label, cls, fn) { const b = el("button", cls, label); b.type = "but
 function normSpaces(t) { return String(t || "").replace(/\s+/g, " ").trim(); }
 
 // Returns { ok: bool, caseNote: bool }
+function dropArticle(t) { return t.replace(/^(the|a|an)\s+/i, ""); }   // "the" at the start is never the point
 function markAnswer(typed, answer, strict) {
-  const a = normSpaces(typed), b = normSpaces(answer);
+  const a = dropArticle(normSpaces(typed)), b = dropArticle(normSpaces(answer));
   if (a === b) return { ok: true, caseNote: false };
   if (!strict && a.toLowerCase() === b.toLowerCase()) return { ok: true, caseNote: true };
   return { ok: false, caseNote: false };
@@ -54,11 +55,16 @@ function drawSummary() {
   });
 }
 
-/* ---------- practice: 5 cards per page ---------- */
+/* ---------- practice: 5 cards per page, with Back / Forward ---------- */
 const PAGE = 5;
+let history = [];      // finished pages: { idxs, typed, results }
+let viewing = -1;      // -1 = the live page, otherwise a position in history
+let liveTyped = [];    // what was typed on the live page if you went Back before checking
+
 function startPractice(indexes) {
   queue = indexes.slice();
   asked = {}; score = 0; total = indexes.length; missed = []; retried = {};
+  history = []; viewing = -1; liveTyped = [];
   showView("practice");
   nextPage();
 }
@@ -66,65 +72,113 @@ function startPractice(indexes) {
 function nextPage() {
   if (queue.length === 0) return finish();
   page = queue.splice(0, PAGE);
-  checked = false;
+  checked = false; viewing = -1; liveTyped = [];
+  drawPage(page, [], null);
+}
+
+function drawPage(idxs, typedArr, results) {
   const wrap = $("pItems");
   wrap.textContent = "";
-  page.forEach(function (idx, n) {
+  idxs.forEach(function (idx, n) {
     const item = el("div", "ec-card");
     item.append(el("p", "ec-sentence", (n + 1) + ". " + blankText(cards[idx])));
     const input = el("input", "ec-input");
     input.type = "text"; input.autocomplete = "off"; input.autocapitalize = "off"; input.spellcheck = false;
     input.placeholder = "Type the missing word";
+    input.value = typedArr[n] || "";
     input.addEventListener("keydown", function (e) {
-      if (e.key !== "Enter") return;
+      if (e.key !== "Enter" || results) return;
       const all = Array.from(wrap.querySelectorAll("input"));
       const next = all[all.indexOf(input) + 1];
-      if (next) next.focus(); else if (!checked) checkPage();
+      if (next) next.focus(); else checkPage();
     });
-    item.append(input, el("div", "bq-feedback ec-fb"));
-    item.lastChild.hidden = true;
+    const fb = el("div", "bq-feedback ec-fb");
+    fb.hidden = true;
+    item.append(input, fb);
     wrap.append(item);
+    if (results) showResult(input, fb, cards[idx], results[n]);
   });
   const done = Object.keys(asked).length;
-  $("pCount").textContent = done >= total ? "Missed cards, second try" : "Cards " + (done + 1) + " to " + Math.min(total, done + page.length) + " of " + total;
+  const live = viewing === -1;
+  $("pCount").textContent = !live ? "Reviewing an earlier page" : done >= total ? "Missed cards, second try" : "Cards " + (done + 1) + " to " + Math.min(total, done + idxs.length) + " of " + total;
   $("pFill").style.width = Math.round((done / Math.max(1, total)) * 100) + "%";
+  drawActions(results);
+}
+
+function drawActions(results) {
   const actions = $("pActions");
   actions.textContent = "";
-  actions.append(btn("Check answers", "btn", checkPage));
-  wrap.querySelector("input").focus();
+  const live = viewing === -1;
+  if (live && !checked) actions.append(btn("Check answers", "btn", checkPage));
+  if (live && checked) actions.append(btn(queue.length ? "Next " + Math.min(PAGE, queue.length) : "See result", "btn", nextPage));
+  if (!live) actions.append(btn("Forward", "btn", goForward));
+  if ((live && olderCount() > 0) || viewing > 0) actions.append(btn("Back", "btn secondary", goBack));
+  actions.append(btn("Exit to summary", "btn secondary", function () { showView("summary"); }));
+}
+
+function showResult(input, fb, c, r) {
+  input.readOnly = true;
+  input.classList.add(r.ok ? "is-correct" : "is-wrong");
+  fb.hidden = false;
+  fb.className = "bq-feedback ec-fb " + (r.ok ? "is-correct" : "is-wrong");
+  fb.textContent = "";
+  if (r.ok) {
+    fb.append(el("strong", "", "Correct. "));
+    if (r.caseNote) fb.append(document.createTextNode("The course writes it as \"" + c.answer + "\"."));
+  } else {
+    fb.append(el("strong", "", "Not quite. "), document.createTextNode("Answer: "), el("mark", "", c.answer));
+  }
+}
+
+function olderCount() { return history.length - (checked ? 1 : 0); }   // pages before the live one
+
+function goBack() {
+  if (viewing === -1) {
+    liveTyped = Array.from($("pItems").querySelectorAll("input")).map(function (i) { return i.value; });
+    viewing = olderCount() - 1;
+  } else if (viewing > 0) {
+    viewing--;
+  }
+  const h = history[viewing];
+  drawPage(h.idxs, h.typed, h.results);
+}
+
+function goForward() {
+  if (viewing < olderCount() - 1) {
+    viewing++;
+    const h = history[viewing];
+    drawPage(h.idxs, h.typed, h.results);
+    return;
+  }
+  viewing = -1;
+  if (checked) {
+    const latest = history[history.length - 1];
+    drawPage(page, latest.typed, latest.results);
+  } else {
+    drawPage(page, liveTyped, null);
+  }
 }
 
 function checkPage() {
-  if (checked) return;
+  if (checked || viewing !== -1) return;
   checked = true;
   const strict = $("strictBox").checked;
   const items = $("pItems").querySelectorAll(".ec-card");
+  const typedArr = [], results = [];
   page.forEach(function (idx, n) {
     const c = cards[idx];
     const input = items[n].querySelector("input");
-    const fb = items[n].querySelector(".ec-fb");
-    const typed = input.value;
-    const r = normSpaces(typed) ? markAnswer(typed, c.answer, strict) : { ok: false, caseNote: false };
-    input.readOnly = true;
-    input.classList.add(r.ok ? "is-correct" : "is-wrong");
-    fb.hidden = false;
-    fb.className = "bq-feedback ec-fb " + (r.ok ? "is-correct" : "is-wrong");
-    fb.textContent = "";
-    if (r.ok) {
-      fb.append(el("strong", "", "Correct. "));
-      if (r.caseNote) fb.append(document.createTextNode("The course writes it as \"" + c.answer + "\"."));
-    } else {
-      fb.append(el("strong", "", "Not quite. "), document.createTextNode("Answer: "), el("mark", "", c.answer));
-    }
+    const r = normSpaces(input.value) ? markAnswer(input.value, c.answer, strict) : { ok: false, caseNote: false };
+    typedArr.push(input.value); results.push(r);
+    showResult(input, items[n].querySelector(".ec-fb"), c, r);
     if (!asked[idx]) {
       asked[idx] = true;
       if (r.ok) score++; else missed.push(idx);
     }
     if (!r.ok && !retried[idx]) { retried[idx] = true; queue.push(idx); }   // missed cards come back once at the end
   });
-  const actions = $("pActions");
-  actions.textContent = "";
-  actions.append(btn(queue.length ? "Next " + Math.min(PAGE, queue.length) : "See result", "btn", nextPage));
+  history.push({ idxs: page, typed: typedArr, results: results });
+  drawActions(results);
 }
 
 function finish() {
