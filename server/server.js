@@ -110,7 +110,7 @@ app.use("/api", function (req, res, next) {
 
 // ---- Gate 2: a daily limit per visitor on the routes that use Gemini ----
 const usageToday = new Map();   // visitor address -> { day, count }
-app.use(["/api/lesson", "/api/ask", "/api/quiz", "/api/upload"], function (req, res, next) {
+app.use(["/api/lesson", "/api/ask", "/api/quiz", "/api/cards", "/api/upload"], function (req, res, next) {
   if (req.method !== "POST") return next();
   const day = new Date().toISOString().slice(0, 10);
   if (usageToday.size > 2000) usageToday.clear();             // keep memory small
@@ -2585,6 +2585,123 @@ function cleanQuiz(raw) {
   });
   return out;
 }
+
+
+/* ---------------------------------------------------------
+   14d. EXAM CARDS  (POST /api/cards)
+   Fill-in-the-blank cards: ONE sentence copied word for word from the course, ONE key word hidden.
+   The AI only picks sentence + answer. The CODE then checks that the sentence really appears in the
+   course text and that the answer is inside it, and builds the blank itself, so a card can never
+   carry a made-up sentence or a wrong answer.
+   --------------------------------------------------------- */
+const CARDS_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    cards: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          sentence: { type: "STRING" },
+          answer:   { type: "STRING" },
+          topic:    { type: "STRING" }
+        },
+        required: ["sentence", "answer", "topic"]
+      }
+    }
+  },
+  required: ["cards"]
+};
+
+const CARDS_PROMPT = `
+You make exam revision cards from course material.
+- Each card is ONE complete sentence copied EXACTLY, word for word, from the study material. Do not rewrite, shorten, join or fix it.
+- "answer" is ONE key term from that sentence (one to four words): a definition term, a name, a number, a step or a key technical word that an exam could ask. Copy it exactly as written in the sentence.
+- Choose sentences that state a definition, purpose, characteristic, type, step or fact worth memorising. Skip examples, questions, headings and vague sentences.
+- Pick sentences spread across the whole material. Never use the same sentence twice. Never pick a sentence where the answer appears twice.
+- topic: 2 to 5 words naming the idea.
+`;
+
+function cardNorm(text) {
+  return String(text || "")
+    .replace(/[‘’‛]/g, "'").replace(/[“”]/g, '"')
+    .replace(/[–—]/g, "-").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function cleanCards(raw, sourceText) {
+  const source = cardNorm(sourceText);
+  const seen = new Set();
+  const out = [];
+  (raw.cards || []).forEach(function (c) {
+    const sentence = String(c.sentence || "").replace(/\s+/g, " ").trim();
+    const answer = String(c.answer || "").replace(/\s+/g, " ").trim().replace(/^[\s.,;:]+|[\s.,;:]+$/g, "");
+    if (!sentence || !answer || sentence.length < 25 || sentence.length > 400) return;
+    if (answer.split(" ").length > 4 || answer.length > 40) return;
+    if (!source.includes(cardNorm(sentence))) return;                    // must be the course's own words
+    const lower = sentence.toLowerCase();
+    const at = lower.indexOf(answer.toLowerCase());
+    if (at < 0) return;
+    if (lower.indexOf(answer.toLowerCase(), at + 1) >= 0) return;        // answer must appear only once
+    const key = cardNorm(sentence);
+    if (seen.has(key)) return;
+    seen.add(key);
+    const exact = sentence.slice(at, at + answer.length);                // the course's own capitals
+    out.push({
+      blank: sentence.slice(0, at) + "_____" + sentence.slice(at + answer.length),
+      answer: exact,
+      sentence: sentence,
+      topic: String(c.topic || "").slice(0, 60)
+    });
+  });
+  return out;
+}
+
+app.post("/api/cards", async function (req, res) {
+  const title = String(req.body.title || "").slice(0, 200);
+  const round = Math.max(0, Math.min(Number(req.body.round) || 0, 50));
+  let sourceText = "";
+  if (req.body.docId) {
+    const doc = await loadDoc(req.body.docId);
+    const refs = Array.isArray(req.body.sections) ? req.body.sections.slice(0, 80) : [];
+    const pieces = [];
+    if (doc) {
+      refs.forEach(function (ref) {
+        const item = doc.items.find(function (i) { return i.id === ref.sectionId; });
+        if (!item) return;
+        const parts = splitSection(lessonSlice(doc, item, ref.scope));
+        pieces.push(parts[Math.min(Math.max(Number(ref.part) || 0, 0), parts.length - 1)]);
+      });
+      const each = Math.floor(12000 / Math.max(1, pieces.length));
+      sourceText = pieces.map(function (p) { return p.slice(0, each); }).join("\n\n");
+    }
+  }
+  if (sourceText.length < 200) return res.status(400).json({ error: "There is not enough course text to make cards from." });
+
+  const count = Math.min(Math.max(Math.floor(Number(req.body.count)) || 10, 3), 15);
+  const avoid = Array.isArray(req.body.avoid) ? req.body.avoid.slice(0, 60).map(function (q) { return String(q).slice(0, 120); }) : [];
+  const key = cacheKey(["cards1", title, sourceText, String(count), String(round), avoid.join("|")]);
+  const saved = await readCache(key);
+  if (saved) return res.json(Object.assign({}, saved, { cached: true }));
+
+  const prompt =
+    "Unit: " + title + "\nMake " + (count + 4) + " cards." +
+    (avoid.length ? "\nSentences already used (do NOT use these again):\n- " + avoid.join("\n- ") + "\n" : "") +
+    '\n\nStudy material:\n"""\n' + sourceText + '\n"""';
+
+  try {
+    const out = await runWithFallback({ systemText: CARDS_PROMPT, parts: [{ text: prompt }], schema: CARDS_SCHEMA, temperature: 0.3 });
+    const cards = cleanCards(out.result, sourceText).slice(0, count);
+    if (cards.length < 3) throw new Error("The AI did not produce usable cards. Try again.");
+    const pack = { title: title, cards: cards };
+    await writeCache(key, pack);
+    console.log("Exam cards ready from " + out.model + " (" + cards.length + " cards).");
+    res.json(Object.assign({}, pack, { model: out.model, cached: false }));
+  } catch (error) {
+    console.error("Cards failed:", describe(error), error.details || "");
+    const friendly = friendlyError(error);
+    res.status(friendly.code).json({ error: friendly.message });
+  }
+});
 
 app.post("/api/quiz", async function (req, res) {
   const level = String(req.body.level || "University");

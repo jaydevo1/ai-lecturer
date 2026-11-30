@@ -927,7 +927,7 @@ body.controls-hidden .stage { aspect-ratio: auto; height: calc(100svh - var(--to
   }
   body.controls-hidden .stage { width: 100%; aspect-ratio: auto; height: max(calc(100vh - var(--topbar-h, 80px)), 43vw); }
   .photo { width: max(100cqw, 150cqh); aspect-ratio: 3 / 2; left: 50%; transform: translateX(-50%); }
-  .board { left: 30.7%; top: 4%; width: 54.1%; height: 56.5%; right: auto; padding: clamp(14px, 2.4cqw, 44px); }
+  .board { left: 30.7%; top: 10.25%; width: 54.1%; height: 52.8%; right: auto; padding: clamp(14px, 2.4cqw, 44px); }
   .board-tag { font-size: clamp(0.7rem, 1.2cqw, 1.1rem); }
   .board-heading { font-size: clamp(1.4rem, 3cqw, 3.2rem); }
   .board-text { font-size: clamp(1rem, 1.9cqw, 2rem); }
@@ -953,7 +953,8 @@ body.controls-hidden .stage { aspect-ratio: auto; height: calc(100svh - var(--to
   .stage-fill { display: block; position: absolute; inset: -6%; z-index: 0; background: url(images/board-desktop.webp) center / cover; filter: blur(26px); }
   .stage { height: calc(100vh - var(--ctrl-h, 200px)); background: #cfd5de; }
   body.controls-hidden .stage { height: 100vh; }
-  .photo { width: min(100cqw, 150cqh); aspect-ratio: 3 / 2; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  /* the desktop photo now has 110 px of extra wall ABOVE the board (2352 x 1678), so the see-through top bar sits on the wall, not on the board */
+  .photo { width: min(100cqw, calc(100cqh * 2352 / 1678)); aspect-ratio: 2352 / 1678; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 
   /* the top bar floats over the picture: see-through, turns normal when the mouse is over it */
   .topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 30; padding: 12px 28px 26px; border-bottom: 0;

@@ -1,0 +1,14 @@
+.ec-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+.ec-tab { flex: 1; padding: 10px; min-height: 44px; border: 1px solid var(--line); border-radius: 14px; background: var(--card2); color: var(--ink); font: inherit; cursor: pointer; }
+.ec-tab.is-on { background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #fff; border-color: transparent; }
+.ec-item { padding: 10px 0; border-bottom: 1px solid var(--line); line-height: 1.5; }
+.ec-item:last-child { border-bottom: 0; }
+.ec-item mark { background: var(--good-bg); color: var(--ink); border-radius: 4px; padding: 0 4px; font-weight: 600; }
+.ec-src { display: block; font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+.ec-sentence { font-size: 1.15rem; line-height: 1.5; }
+.ec-input { padding: 12px; min-height: 48px; font: inherit; font-size: 1.05rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card2); color: var(--ink); }
+.ec-input.is-correct { background: var(--good-bg); border-color: var(--good); }
+.ec-input.is-wrong { background: var(--bad-bg); border-color: var(--bad); }
+.ec-strict { font-size: 0.85rem; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+#dlBtn:disabled { opacity: 0.6; cursor: not-allowed; }
+.bq-feedback mark { background: var(--good-bg); color: var(--ink); border-radius: 4px; padding: 0 4px; font-weight: 600; }

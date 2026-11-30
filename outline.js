@@ -129,6 +129,28 @@ function quizButtonFor(title, nodes) {
 }
 
 
+function openExamCards(title, nodes) {
+  let topics = [];
+  nodes.forEach(function (n) { topics = topics.concat(leafRefs(n)); });
+  if (topics.length === 0) return;
+  try {
+    sessionStorage.setItem("examCards", JSON.stringify({ docId: docId, title: title, topics: topics }));
+  } catch (error) { /* fine */ }
+  window.location.href = "cards.html";
+}
+
+function cardsButtonFor(title, nodes) {
+  const button = makeEl("button", "btn secondary mini", "Exam cards");
+  button.type = "button";
+  button.addEventListener("click", function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    openExamCards(title, nodes);
+  });
+  return button;
+}
+
+
 /* ---------- drawing the tree ---------- */
 function renderTopic(node, siblings) {
   const done = doneIds.includes(node.id);
@@ -138,6 +160,7 @@ function renderTopic(node, siblings) {
   row.append(makeButton(done ? "Teach again" : "Teach this", done ? "btn secondary" : "btn", function () {
     teach(entriesForTopic(node, siblings), node.title);
   }));
+  row.append(makeButton("Exam cards", "btn secondary", function () { openExamCards(node.title, [node]); }));
   return row;
 }
 
@@ -148,6 +171,7 @@ function renderUnit(node) {
   const doneCount = node.children.filter(function (c) { return doneIds.includes(c.id); }).length;
   summary.append(makeEl("span", "meta", doneCount + " of " + node.children.length + " generated"));
   summary.append(quizButtonFor(node.title, [node]));
+  summary.append(cardsButtonFor(node.title, [node]));
   details.append(summary);
 
   node.children.forEach(function (child) { details.append(renderTopic(child, node.children)); });

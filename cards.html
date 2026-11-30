@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Exam cards | Noveda</title>
+  <link rel="icon" type="image/svg+xml" href="images/noveda-icon.svg">
+  <link rel="apple-touch-icon" href="images/noveda-180.png">
+  <link rel="stylesheet" href="outline.css">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="bigquiz.css">
+  <link rel="stylesheet" href="cards.css">
+  <script src="theme.js"></script>
+</head>
+<body data-nav="quizzes">
+  <header class="topbar">
+    <a class="back-link" href="outline.html">&larr; Back to contents</a>
+    <p class="topbar-label">Exam cards</p>
+    <h1 class="topbar-title" id="cardsTitle">Loading...</h1>
+  </header>
+
+  <main class="page">
+    <section class="bq-card" id="loadingCard"><p id="loadingMsg">Making your exam cards...</p></section>
+
+    <section id="board" hidden>
+      <div class="ec-tabs" role="tablist">
+        <button type="button" class="ec-tab is-on" id="tabSummary">Summary</button>
+        <button type="button" class="ec-tab" id="tabPractice">Practice</button>
+      </div>
+
+      <!-- Summary -->
+      <section class="bq-card" id="summaryView">
+        <div id="summaryList"></div>
+        <div class="bq-actions">
+          <button class="btn secondary" id="moreBtn" type="button">10 more cards</button>
+          <button class="btn secondary" id="dlBtn" type="button" disabled title="Coming soon">Download summary · Premium</button>
+        </div>
+      </section>
+
+      <!-- Practice -->
+      <section class="bq-card" id="practiceView" hidden>
+        <p class="bq-count" id="pCount"></p>
+        <div class="bq-bar"><div class="bq-fill" id="pFill"></div></div>
+        <p class="ec-sentence" id="pSentence"></p>
+        <input class="ec-input" id="pInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type the missing word">
+        <label class="ec-strict"><input type="checkbox" id="strictBox"> Strict mode (capital letters must match)</label>
+        <div class="bq-feedback" id="pFeedback" hidden></div>
+        <div class="bq-actions" id="pActions"></div>
+      </section>
+
+      <section class="bq-card" id="endView" hidden>
+        <h2 id="endScore"></h2>
+        <p id="endMsg"></p>
+        <div class="bq-actions" id="endActions"></div>
+      </section>
+    </section>
+
+    <p class="hint" id="cardsNote"></p>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="common.js"></script>
+  <script src="cards.js"></script>
+</body>
+</html>
