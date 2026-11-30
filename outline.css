@@ -148,3 +148,9 @@ select[hidden] { display: none; }
 
 .leaf.is-here { border-color: var(--accent, #c8963e); box-shadow: 0 0 0 2px var(--accent, #c8963e) inset; }
 .here-tag { font-size: 0.72rem; font-weight: 700; color: #2b2118; background: var(--accent, #c8963e); padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
+
+/* Quiz + Exam cards buttons sit together on their own line, inside the card */
+.module-card > summary, .unit-card > summary { flex-wrap: wrap; row-gap: 8px; }
+.sum-actions { display: flex; gap: 8px; flex: 0 0 100%; padding-left: 22px; }
+.sum-actions .btn.mini { margin-left: 0; white-space: nowrap; }
+.unit-card > summary .meta { white-space: normal; }

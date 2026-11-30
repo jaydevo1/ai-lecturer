@@ -2604,9 +2604,10 @@ const CARDS_SCHEMA = {
         properties: {
           sentence: { type: "STRING" },
           answer:   { type: "STRING" },
-          topic:    { type: "STRING" }
+          topic:    { type: "STRING" },
+          examScore:{ type: "INTEGER" }
         },
-        required: ["sentence", "answer", "topic"]
+        required: ["sentence", "answer", "topic", "examScore"]
       }
     }
   },
@@ -2614,11 +2615,13 @@ const CARDS_SCHEMA = {
 };
 
 const CARDS_PROMPT = `
-You make exam revision cards from course material.
+You make exam revision cards, the way good Nigerian NOUN exam summaries are written: only the key facts an examiner is likely to ask.
 - Each card is ONE complete sentence copied EXACTLY, word for word, from the study material. Do not rewrite, shorten, join or fix it.
-- "answer" is ONE key term from that sentence (one to four words): a definition term, a name, a number, a step or a key technical word that an exam could ask. Copy it exactly as written in the sentence.
-- Choose sentences that state a definition, purpose, characteristic, type, step or fact worth memorising. Skip examples, questions, headings and vague sentences.
-- Pick sentences spread across the whole material. Never use the same sentence twice. Never pick a sentence where the answer appears twice.
+- ONLY pick sentences that state: a definition, a purpose or function, a characteristic or feature, a type or category, a list item, a step, an advantage or disadvantage, a law or formula in words, or a named person/term with its meaning. These are the facts exams ask.
+- NEVER pick: introductions, "in this module/unit you will...", objectives, outlines of topics, examples, everyday illustrations, opinions, vague or filler sentences (for example about accuracy, reliability or consistency), questions, headings, references.
+- "answer" is the ONE key term that the exam question would hide: the technical term, name, type, number or defining phrase (one to four words). Never hide a generic word such as module, unit, topic, following, system, concept, thing, way, use, it. The hidden answer must make the sentence a real exam question that has one clear correct answer. Copy it exactly as written in the sentence.
+- examScore: 1 to 5, how likely this exact fact is to appear in an exam (5 = a definition or key list). Give 4 or 5 only to real exam facts.
+- Spread the cards across the whole material. Never use the same sentence twice. Never pick a sentence where the answer appears twice.
 - topic: 2 to 5 words naming the idea.
 `;
 
@@ -2628,6 +2631,9 @@ function cardNorm(text) {
     .replace(/[–—]/g, "-").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
+const CARD_BAD_ANSWERS = new Set(["module","unit","topic","topics","following","system","systems","concept","thing","things","way","use","it","this","that","these","those","one","two","three","also","its","their","is","are","the","a","an","and","or","of","to","in","on","for","with","by","as","can","may","will","be","used","such","other","some","all","any","many","most","each","every","more","very","high","low","good","new","different","important","various","different","called","known"]);
+const CARD_BAD_SENTENCE = /\b(in this (module|unit|course)|you will (cover|learn|be able)|we will|this (module|unit) (will|is about|covers)|at the end of this|learning outcome|objectives?|reference)/i;
+
 function cleanCards(raw, sourceText) {
   const source = cardNorm(sourceText);
   const seen = new Set();
@@ -2636,7 +2642,9 @@ function cleanCards(raw, sourceText) {
     const sentence = String(c.sentence || "").replace(/\s+/g, " ").trim();
     const answer = String(c.answer || "").replace(/\s+/g, " ").trim().replace(/^[\s.,;:]+|[\s.,;:]+$/g, "");
     if (!sentence || !answer || sentence.length < 25 || sentence.length > 400) return;
-    if (answer.split(" ").length > 4 || answer.length > 40) return;
+    if (answer.split(" ").length > 4 || answer.length > 40 || answer.length < 3) return;
+    if (CARD_BAD_ANSWERS.has(answer.toLowerCase()) || CARD_BAD_SENTENCE.test(sentence)) return;
+    if (Number(c.examScore) < 4) return;
     if (!source.includes(cardNorm(sentence))) return;                    // must be the course's own words
     const lower = sentence.toLowerCase();
     const at = lower.indexOf(answer.toLowerCase());
@@ -2671,20 +2679,29 @@ app.post("/api/cards", async function (req, res) {
         const parts = splitSection(lessonSlice(doc, item, ref.scope));
         pieces.push(parts[Math.min(Math.max(Number(ref.part) || 0, 0), parts.length - 1)]);
       });
-      const each = Math.floor(12000 / Math.max(1, pieces.length));
-      sourceText = pieces.map(function (p) { return p.slice(0, each); }).join("\n\n");
+      // A module or big unit has many topics: each round looks at the next 6 (wrapping round), so
+      // "10 more cards" covers different parts and the same request always gives the same cards.
+      const WINDOW = 6;
+      let chosen = pieces;
+      if (pieces.length > WINDOW) {
+        chosen = [];
+        const start = (round * WINDOW) % pieces.length;
+        for (let k = 0; k < WINDOW; k++) chosen.push(pieces[(start + k) % pieces.length]);
+      }
+      const each = Math.floor(12000 / Math.max(1, chosen.length));
+      sourceText = chosen.map(function (p) { return p.slice(0, each); }).join("\n\n");
     }
   }
   if (sourceText.length < 200) return res.status(400).json({ error: "There is not enough course text to make cards from." });
 
   const count = Math.min(Math.max(Math.floor(Number(req.body.count)) || 10, 3), 15);
   const avoid = Array.isArray(req.body.avoid) ? req.body.avoid.slice(0, 60).map(function (q) { return String(q).slice(0, 120); }) : [];
-  const key = cacheKey(["cards1", title, sourceText, String(count), String(round), avoid.join("|")]);
+  const key = cacheKey(["cards2", title, sourceText, String(count), String(round), avoid.join("|")]);
   const saved = await readCache(key);
   if (saved) return res.json(Object.assign({}, saved, { cached: true }));
 
   const prompt =
-    "Unit: " + title + "\nMake " + (count + 4) + " cards." +
+    "Unit: " + title + "\nMake " + (count + 8) + " cards." +
     (avoid.length ? "\nSentences already used (do NOT use these again):\n- " + avoid.join("\n- ") + "\n" : "") +
     '\n\nStudy material:\n"""\n' + sourceText + '\n"""';
 

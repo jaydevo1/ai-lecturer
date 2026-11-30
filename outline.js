@@ -160,7 +160,6 @@ function renderTopic(node, siblings) {
   row.append(makeButton(done ? "Teach again" : "Teach this", done ? "btn secondary" : "btn", function () {
     teach(entriesForTopic(node, siblings), node.title);
   }));
-  row.append(makeButton("Exam cards", "btn secondary", function () { openExamCards(node.title, [node]); }));
   return row;
 }
 
@@ -170,8 +169,9 @@ function renderUnit(node) {
   summary.append(makeEl("span", "summary-title", node.title));
   const doneCount = node.children.filter(function (c) { return doneIds.includes(c.id); }).length;
   summary.append(makeEl("span", "meta", doneCount + " of " + node.children.length + " generated"));
-  summary.append(quizButtonFor(node.title, [node]));
-  summary.append(cardsButtonFor(node.title, [node]));
+  const actions = makeEl("span", "sum-actions");
+  actions.append(quizButtonFor(node.title, [node]), cardsButtonFor(node.title, [node]));
+  summary.append(actions);
   details.append(summary);
 
   node.children.forEach(function (child) { details.append(renderTopic(child, node.children)); });
@@ -195,7 +195,9 @@ function renderNode(node) {
   const summary = makeEl("summary", "");
   summary.append(makeEl("span", "summary-title", node.title));
   summary.append(makeEl("span", "meta", "p. " + node.page));
-  summary.append(quizButtonFor(node.title, [node]));
+  const actions = makeEl("span", "sum-actions");
+  actions.append(quizButtonFor(node.title, [node]), cardsButtonFor(node.title, [node]));
+  summary.append(actions);
   details.append(summary);
   node.children.forEach(function (child) { details.append(renderNode(child)); });
   return details;
