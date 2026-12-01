@@ -292,6 +292,7 @@ MATHS, SCIENCE, TABLES AND CODE (apply whenever the topic has formulas, equation
 - Solve every calculation carefully and check the arithmetic and units before you write it. Never guess a number.
 - A line such as [Figure: ...] describes a picture in the PDF. Teach it with a diagram, table or steps board built from that description. Never say "as you can see in the figure" and never read the word Figure aloud as if the learner could see the page.
 - If the topic text contains a worked example, a table or code, teach that one (steps, table or code board) instead of inventing a different one.
+- SOLVED EXAMPLES IN THE TEXT (very important for exams): teach each one with the text's own numbers, method and final answer, in this order: (1) one segment that states the problem and names the rule or method used, and says WHEN you use that method (what in the question tells you to use it); (2) then one segment per step: what we do and WHY we do it, never just the working; (3) a last segment with the final answer and a short "how to recognise this type of question" tip, because exams repeat the question type and method with different numbers. If your own working ever differs from the final answer printed in the text, check again and give the text's answer.
 - If the topic has no maths, tables or code, ignore this section and use the normal board types.
 `;
 
@@ -2622,6 +2623,7 @@ You make exam revision cards, the way good Nigerian NOUN exam summaries are writ
 - "answer" is the ONE key term that the exam question would hide: the technical term, name, type, number or defining phrase (one to four words). Never hide a generic word such as module, unit, topic, following, system, concept, thing, way, use, it. The hidden answer must make the sentence a real exam question that has one clear correct answer. Copy it exactly as written in the sentence.
 - examScore: 1 to 5, how likely this exact fact is to appear in an exam (5 = a definition or key list). Give 4 or 5 only to real exam facts.
 - Prefer SHORT sentences (under about 25 words). If a sentence runs on with examples ("e.g.", "such as", "for example", "including a list"), copy only the first part, up to the point where the main statement is complete, and stop there. The cut part must still be a complete, meaningful sentence in the course's own words. Never copy a long sentence with a list of examples.
+- Every sentence must make sense ON ITS OWN, without the sentences before or after it. Never pick a sentence that starts with or depends on "It", "This", "These", "They", "Such", "He", "She", "Another", "However", "Also", "Thus", "Therefore", "Hence", or that points to "above", "below", "the following", "the example", "the figure" or "the table". Never pick a fragment, a list item without its lead-in, or a question.
 - Never include "the", "a" or "an" inside "answer": leave those words in the sentence.
 - Spread the cards across the whole material. Never use the same sentence twice. Never pick a sentence where the answer appears twice.
 - topic: 2 to 5 words naming the idea.
@@ -2636,6 +2638,9 @@ function cardNorm(text) {
 const CARD_BAD_ANSWERS = new Set(["module","unit","topic","topics","following","system","systems","concept","thing","things","way","use","it","this","that","these","those","one","two","three","also","its","their","is","are","the","a","an","and","or","of","to","in","on","for","with","by","as","can","may","will","be","used","such","other","some","all","any","many","most","each","every","more","very","high","low","good","new","different","important","various","different","called","known"]);
 const CARD_BAD_SENTENCE = /\b(in this (module|unit|course)|you will (cover|learn|be able)|we will|this (module|unit) (will|is about|covers)|at the end of this|learning outcome|objectives?|reference)/i;
 
+// sentences that lean on a missing earlier sentence or on a figure/list, so they cannot stand alone
+const CARD_DEPENDENT = /^\W*(it|its|this|that|these|those|they|them|their|such|he|she|another|other|however|also|thus|therefore|hence|moreover|furthermore|but|and|so|then|here|there|both|either|neither|each of|one of)\b|\b(above|below|following|preceding|previous(ly)? (stated|mentioned)|as shown|figure|fig\.|table \d|example \d|see (the )?(figure|table|section))\b|\?\s*$/i;
+
 function cleanCards(raw, sourceText) {
   const source = cardNorm(sourceText);
   const seen = new Set();
@@ -2645,7 +2650,8 @@ function cleanCards(raw, sourceText) {
     const answer = String(c.answer || "").replace(/\s+/g, " ").trim().replace(/^[\s.,;:]+|[\s.,;:]+$/g, "").replace(/^(the|a|an)\s+/i, "");
     if (!sentence || !answer || sentence.length < 25 || sentence.length > 220) return;
     if (answer.split(" ").length > 4 || answer.length > 40 || answer.length < 3) return;
-    if (CARD_BAD_ANSWERS.has(answer.toLowerCase()) || CARD_BAD_SENTENCE.test(sentence)) return;
+    if (CARD_BAD_ANSWERS.has(answer.toLowerCase()) || CARD_BAD_SENTENCE.test(sentence) || CARD_DEPENDENT.test(sentence)) return;
+    if (!/[.!:)]["')]?$/.test(sentence)) return;                       // a cut-off sentence has no proper ending
     if (Number(c.examScore) < 4) return;
     if (!source.includes(cardNorm(sentence))) return;                    // must be the course's own words
     const lower = sentence.toLowerCase();
@@ -2698,7 +2704,7 @@ app.post("/api/cards", async function (req, res) {
 
   const count = Math.min(Math.max(Math.floor(Number(req.body.count)) || 10, 3), 15);
   const avoid = Array.isArray(req.body.avoid) ? req.body.avoid.slice(0, 60).map(function (q) { return String(q).slice(0, 120); }) : [];
-  const key = cacheKey(["cards3", title, sourceText, String(count), String(round), avoid.join("|")]);
+  const key = cacheKey(["cards4", title, sourceText, String(count), String(round), avoid.join("|")]);
   const saved = await readCache(key);
   if (saved) return res.json(Object.assign({}, saved, { cached: true }));
 
