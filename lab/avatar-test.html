@@ -4,8 +4,8 @@
 <title>3D lecturer test</title>
 <style>
  html,body{margin:0;height:100%;background:#111;color:#fff;font-family:system-ui,sans-serif}
- #wrap{display:flex;flex-direction:column;height:100%}
- #stage{position:relative;flex:1;min-height:0;margin:0 auto;aspect-ratio:var(--ar);max-width:100%;max-height:100%;background:#999 center/cover no-repeat;overflow:hidden;container-type:size}
+ #wrap{display:flex;flex-direction:column;height:100%;justify-content:center}
+ #stage{position:relative;margin:0 auto;background:#999 center/100% 100% no-repeat;overflow:hidden;container-type:size}
  #board{position:absolute;color:#1d2b4f;font-weight:600;line-height:1.35}
  #board h2{margin:0 0 .4em;color:#c0392b;font-size:4.2cqw}
  #board li{font-size:3.2cqw;margin:.25em 0;list-style:none}
@@ -34,9 +34,9 @@ const q=new URLSearchParams(location.search);
 const portrait=q.has('desktop')?false:(q.has('phone')?true:innerHeight>innerWidth);
 const stage=document.getElementById('stage'),cv=document.getElementById('cv'),msg=document.getElementById('msg');
 const L=portrait
- ?{bg:'avatar/bg-phone.webp',ar:'848/1264',board:[.11,.126,.86,.50],h:.50,feet:.97,spots:[.30,.72]}
- :{bg:'avatar/bg-desktop.webp',ar:'1264/843',board:[.31,.05,.55,.55],h:.66,feet:.985,spots:[.13,.93]};
-stage.style.setProperty('--ar',L.ar);stage.style.backgroundImage=`url(${L.bg})`;
+ ?{bg:'avatar/bg-phone.webp',ar:848/1264,board:[.11,.126,.80,.50],h:.50,feet:.97,spots:[.28,.50,.72],turn:1.15,up:.9}
+ :{bg:'avatar/bg-desktop.webp',ar:1264/843,board:[.31,.05,.55,.55],h:.66,feet:.985,spots:[.13,.21,.93],turn:.85,up:.3};
+stage.style.backgroundImage=`url(${L.bg})`;
 const bd=document.getElementById('board');
 bd.style.cssText+=`left:${L.board[0]*100}%;top:${L.board[1]*100}%;width:${L.board[2]*100}%;height:${L.board[3]*100}%`;
 bd.innerHTML='<h2>Hierarchy of living organisms</h2><ul style="padding:0;margin:0"><li>✓ Kingdom</li><li>✓ Phylum or Division</li><li>✓ Class</li><li>✓ Order</li><li>✓ Family</li></ul>';
@@ -45,13 +45,15 @@ const r=new THREE.WebGLRenderer({canvas:cv,alpha:true,antialias:true});r.setPixe
 const sc=new THREE.Scene();sc.add(new THREE.HemisphereLight(0xffffff,0x887766,1.7));const dl=new THREE.DirectionalLight(0xffffff,1.5);dl.position.set(1,2,3);sc.add(dl);
 const cam=new THREE.OrthographicCamera(-1,1,1,-1,0.1,20);cam.position.set(0,0,5);
 let ppm=1,W=1,H=1;
-function size(){const b=stage.getBoundingClientRect();W=b.width;H=b.height;r.setSize(W,H,false);ppm=L.h*H/1.81;
+function size(){const bar=document.getElementById('bar');const aw=innerWidth,ah=innerHeight-bar.offsetHeight;const w0=Math.min(aw,ah*L.ar);stage.style.width=w0+'px';stage.style.height=(w0/L.ar)+'px';const b=stage.getBoundingClientRect();W=b.width;H=b.height;r.setSize(W,H,false);ppm=L.h*H/1.81;
   cam.left=-W/2/ppm;cam.right=W/2/ppm;cam.top=H/2/ppm;cam.bottom=-H/2/ppm;cam.updateProjectionMatrix();place(posX)}
 const gl=new GLTFLoader();gl.setMeshoptDecoder(MeshoptDecoder);
-let posX=L.spots[1];
+let posX=L.spots[L.spots.length-1];
 const model=(await gl.loadAsync('avatar/lecturer-m.glb')).scene;sc.add(model);
-function place(f){posX=f;model.position.set((f-.5)*W/ppm,(H/2-L.feet*H)/ppm,0)}
+function place(f){posX=f;model.position.set((f-.5)*W/ppm,(H/2-L.feet*H)/ppm,0);shadow.position.x=model.position.x;shadow.position.y=model.position.y+0.03}
 const have=new Set();model.traverse(o=>have.add(o.name));
+const shCv=document.createElement('canvas');shCv.width=shCv.height=128;{const g=shCv.getContext('2d'),gr=g.createRadialGradient(64,64,4,64,64,62);gr.addColorStop(0,'rgba(0,0,0,.55)');gr.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=gr;g.fillRect(0,0,128,128)}
+const shadow=new THREE.Mesh(new THREE.PlaneGeometry(1.5,0.34),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(shCv),transparent:true,depthWrite:false}));shadow.position.z=-1;sc.add(shadow);
 const hipsRest=model.getObjectByName('Hips').position.y;
 const mixer=new THREE.AnimationMixer(model);const clips={};
 function mirror(c){const t=c.tracks.map(tr=>{const [b,p]=[tr.name.split('.')[0],tr.name.split('.').slice(1).join('.')];
@@ -59,23 +61,33 @@ function mirror(c){const t=c.tracks.map(tr=>{const [b,p]=[tr.name.split('.')[0],
   if(p==='quaternion'){const v=n.values;for(let i=0;i<v.length;i+=4){v[i+1]=-v[i+1];v[i+2]=-v[i+2]}}
   if(p==='position'){const v=n.values;for(let i=0;i<v.length;i+=3)v[i]=-v[i]}return n});return new THREE.AnimationClip(c.name+'_m',c.duration,t)}
 for(const n of ['Idle','Talking','Pointing','Pointing_Forward','Right_Strafe_Walking']){
-  const c=(await new FBXLoader().loadAsync('avatar/fbx/'+n+'.fbx')).animations[0];const tr=[];
+  const c=(await new FBXLoader().loadAsync('avatar/fbx/'+n+'.fbx')).animations[0];const tr=[];const still=!/Strafe/.test(n);
   for(const t of c.tracks){const nm=t.name.replace('mixamorig','');const b=nm.split('.')[0],p=nm.split('.').slice(1).join('.');
-    if(!have.has(b))continue;const nt=t.clone();nt.name=b+'.'+p;
-    if(p==='position'){ if(b!=='Hips')continue;const v=nt.values;const y0=v[1];
+    if(!have.has(b))continue;
+    if(still&&/(UpLeg|Leg|Foot|ToeBase)$/.test(b))continue;
+    if(n==='Right_Strafe_Walking'&&b==='Hips'&&p==='position'){const v=t.values;window.strafeSpeed=Math.abs(v[v.length-3]-v[0])*0.01/c.duration}
+    const nt=t.clone();nt.name=b+'.'+p;
+    if(p==='position'){ if(b!=='Hips'||still)continue;const v=nt.values;const y0=v[1];
       for(let i=0;i<v.length;i+=3){v[i]=0;v[i+2]=0;v[i+1]=hipsRest+(v[i+1]-y0)*0.01}}
     tr.push(nt)}
   clips[n]=new THREE.AnimationClip(n,c.duration,tr)}
 clips.Left_Strafe=mirror(clips.Right_Strafe_Walking);
+console.log('strafe speed m/s',window.strafeSpeed);
+const WALKSCALE=.75;const SPEED=Math.max(.35,Math.min(1.6,window.strafeSpeed||.9))*WALKSCALE;
 const act={};for(const k in clips)act[k]=mixer.clipAction(clips[k]);
 let cur=act.Idle;cur.play();
 function fadeTo(n,loop=true,t=0.35){const a=act[n];a.reset();a.setLoop(loop?THREE.LoopRepeat:THREE.LoopOnce,Infinity);a.clampWhenFinished=true;
-  a.crossFadeFrom?.(cur,t,false);a.play();if(cur!==a)cur.fadeOut(t);cur=a;return a}
+  a.timeScale=/Strafe/.test(n)?WALKSCALE:1;a.crossFadeFrom?.(cur,t,false);a.play();if(cur!==a)cur.fadeOut(t);cur=a;return a}
 // face: blink + talking mouth
 const morphs=[];model.traverse(o=>{if(o.morphTargetDictionary)morphs.push(o)});
 function mset(name,v){for(const o of morphs){const i=o.morphTargetDictionary[name];if(i!==undefined)o.morphTargetInfluences[i]=v}}
 let talking=false,nextBlink=2,blinkT=-1;
+const headB=model.getObjectByName('Head'),neckB=model.getObjectByName('Neck'),rArm=model.getObjectByName('RightArm'),spine2=model.getObjectByName('Spine2');
+const _q=new THREE.Quaternion(),_p=new THREE.Quaternion(),_ax=new THREE.Vector3();
+function rotWorld(bone,axis,ang){bone.updateWorldMatrix(true,false);_ax.copy(axis).applyQuaternion(model.quaternion).normalize();_q.setFromAxisAngle(_ax,ang);bone.getWorldQuaternion(_p);_p.premultiply(_q);bone.parent.getWorldQuaternion(_q);_q.invert();bone.quaternion.copy(_q.multiply(_p))}
+const X=new THREE.Vector3(1,0,0);let ptBlend=0,eyeUp=+(q.get('eye')||.15),headUp=+(q.get('head')||0),armUp=+(q.get('arm')||.22);
 function face(t,dt){
+  {const e=eyeUp+(talking?.15:0);mset('eyeLookUpLeft',e);mset('eyeLookUpRight',e)}mset('eyeLookInLeft',.05);mset('eyeLookInRight',.05);
   if(blinkT<0&&t>nextBlink){blinkT=0}
   if(blinkT>=0){blinkT+=dt;const k=Math.sin(Math.min(1,blinkT/0.18)*Math.PI);mset('eyeBlinkLeft',k);mset('eyeBlinkRight',k);if(blinkT>0.18){blinkT=-1;nextBlink=t+2+Math.random()*3}}
   if(talking){const m=(Math.sin(t*13)*.5+.5)*(Math.sin(t*5.3)*.5+.5)*0.8;mset('jawOpen',m);mset('mouthFunnel',Math.max(0,Math.sin(t*3.1))*.25)}
@@ -83,19 +95,22 @@ function face(t,dt){
 // actions
 let busy=false;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function turn(to,ms){const from=model.rotation.y,t0=performance.now();return new Promise(res=>{(function s(){const k=Math.min(1,(performance.now()-t0)/ms),e=k*k*(3-2*k);model.rotation.y=from+(to-from)*e;k<1?requestAnimationFrame(s):res()})()})}
-const toBoard=()=>posX>.5?-0.85:0.85;
-async function point(){if(busy)return;busy=true;const a=fadeTo('Pointing',false);turn(toBoard(),450);await sleep(Math.min(2700,clips.Pointing.duration*1000)-450);turn(0,450);fadeTo(talking?'Talking':'Idle');await sleep(450);busy=false}
-async function walkTo(f){if(busy)return;busy=true;const dir=f>posX?1:-1;fadeTo(dir>0?'Right_Strafe_Walking':'Left_Strafe');
-  const from=posX,dur=Math.abs(f-from)*5200;const t0=performance.now();
+const toBoard=()=>posX>.5?-L.turn:L.turn;
+function blend(to,ms){const from=ptBlend,t0=performance.now();return new Promise(res=>{(function s(){const k=Math.min(1,(performance.now()-t0)/ms);ptBlend=from+(to-from)*k;k<1?requestAnimationFrame(s):res()})()})}
+async function point(){if(busy)return;busy=true;const a=fadeTo('Pointing',false);turn(toBoard(),450);await sleep(350);blend(1,450);await sleep(1500);blend(0,350);await sleep(300);turn(0,450);fadeTo(talking?'Talking':'Idle');await sleep(450);busy=false}
+async function walkTo(f){if(busy)return;busy=true;const dir=f>posX?1:-1;fadeTo(dir>0?'Left_Strafe':'Right_Strafe_Walking');
+  const from=posX,dur=Math.max(450,Math.abs(f-from)*W/ppm/SPEED*1000);const t0=performance.now();
   await new Promise(res=>{(function s(){const k=Math.min(1,(performance.now()-t0)/dur);place(from+(f-from)*k);k<1?requestAnimationFrame(s):res()})()});
   fadeTo(talking?'Talking':'Idle');busy=false}
 function speak(on){talking=on;if(!busy)fadeTo(on?'Talking':'Idle');
   if('speechSynthesis' in window){speechSynthesis.cancel();if(on){const u=new SpeechSynthesisUtterance('Living organisms are arranged in a hierarchy, from the biggest group to the smallest. Kingdom is the largest group, and the species is the smallest unit.');u.onend=()=>{talking=false;if(!busy)fadeTo('Idle')};speechSynthesis.speak(u)}}}
-bSpeak.onclick=()=>speak(!talking);bPoint.onclick=point;bR.onclick=()=>walkTo(L.spots[1]);bL.onclick=()=>walkTo(L.spots[0]);
-bDemo.onclick=async()=>{speak(true);await sleep(1500);await point();await sleep(1200);await walkTo(L.spots[0]);await sleep(800);await point();await sleep(1500);await walkTo(L.spots[1])};
+bSpeak.onclick=()=>speak(!talking);bPoint.onclick=point;const S=L.spots;bR.onclick=()=>walkTo(S[S.length-1]);bL.onclick=()=>walkTo(S[0]);
+bDemo.onclick=async()=>{speak(true);await sleep(1500);await point();await sleep(900);await walkTo(S[1]);await sleep(1200);await point();await sleep(700);await walkTo(S[0]);await sleep(1500);await point();await sleep(900);await walkTo(S[1]);await sleep(1000);await walkTo(S[S.length-1]);await sleep(800);await point()};
 let freeze=false;
-window.T={speak,point,walkTo,spots:L.spots,pose(n,tm,x,ry=0){freeze=true;model.rotation.y=ry;mixer.stopAllAction();const a=act[n];a.reset();a.play();mixer.setTime(tm);place(x);r.render(sc,cam)}};
+window.T={speak,point,walkTo,spots:L.spots,pose(n,tm,x,ry=0,pb=0){freeze=true;model.rotation.y=ry;ptBlend=pb;mixer.stopAllAction();const a=act[n];a.reset();a.play();mixer.setTime(tm);place(x);mixer.update(0);post();r.render(sc,cam)}};
+function post(){model.updateMatrixWorld(true);if(headUp)rotWorld(headB,X,-headUp);if(ptBlend>0&&armUp)rotWorld(rArm,X,armUp*L.up*ptBlend)}
 const clock=new THREE.Clock();let t=0;
-function loop(){const dt=Math.min(clock.getDelta(),.1);t+=dt;if(!freeze){mixer.update(dt);face(t,dt)}r.render(sc,cam);requestAnimationFrame(loop)}
-size();addEventListener('resize',size);new ResizeObserver(size).observe(stage);msg.textContent='ready';setTimeout(()=>msg.remove(),1500);window.ready=true;loop();
+function loop(){const dt=Math.min(clock.getDelta(),.1);t+=dt;if(!freeze){mixer.update(dt);face(t,dt)}
+  post();r.render(sc,cam);requestAnimationFrame(loop)}
+size();addEventListener('resize',size);msg.textContent='ready';setTimeout(()=>msg.remove(),1500);window.ready=true;loop();place(posX);
 </script></body></html>
