@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D lecturer test</title>
+<style>
+ html,body{margin:0;height:100%;background:#111;color:#fff;font-family:system-ui,sans-serif}
+ #wrap{display:flex;flex-direction:column;height:100%}
+ #stage{position:relative;flex:1;min-height:0;margin:0 auto;aspect-ratio:var(--ar);max-width:100%;max-height:100%;background:#999 center/cover no-repeat;overflow:hidden;container-type:size}
+ #board{position:absolute;color:#1d2b4f;font-weight:600;line-height:1.35}
+ #board h2{margin:0 0 .4em;color:#c0392b;font-size:4.2cqw}
+ #board li{font-size:3.2cqw;margin:.25em 0;list-style:none}
+ canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+ #bar{display:flex;flex-wrap:wrap;gap:6px;padding:8px;background:#1b1b1f;justify-content:center}
+ button{border:0;border-radius:10px;padding:10px 12px;font-size:15px;background:#3b4cff;color:#fff}
+ button.o{background:#444}
+ #msg{position:absolute;left:8px;top:8px;background:#000a;padding:4px 8px;border-radius:6px;font-size:12px}
+</style></head><body>
+<div id="wrap">
+ <div id="stage"><div id="board"></div><canvas id="cv"></canvas><div id="msg">loading…</div></div>
+ <div id="bar">
+  <button id="bSpeak">Talk (voice)</button><button id="bPoint">Point</button>
+  <button id="bR" class="o">Walk right</button><button id="bL" class="o">Walk left</button>
+  <button id="bDemo">Auto demo</button>
+ </div>
+</div>
+<script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+
+const q=new URLSearchParams(location.search);
+const portrait=q.has('desktop')?false:(q.has('phone')?true:innerHeight>innerWidth);
+const stage=document.getElementById('stage'),cv=document.getElementById('cv'),msg=document.getElementById('msg');
+const L=portrait
+ ?{bg:'avatar/bg-phone.webp',ar:'848/1264',board:[.11,.126,.86,.50],h:.50,feet:.97,spots:[.30,.72]}
+ :{bg:'avatar/bg-desktop.webp',ar:'1264/843',board:[.31,.05,.55,.55],h:.66,feet:.985,spots:[.13,.93]};
+stage.style.setProperty('--ar',L.ar);stage.style.backgroundImage=`url(${L.bg})`;
+const bd=document.getElementById('board');
+bd.style.cssText+=`left:${L.board[0]*100}%;top:${L.board[1]*100}%;width:${L.board[2]*100}%;height:${L.board[3]*100}%`;
+bd.innerHTML='<h2>Hierarchy of living organisms</h2><ul style="padding:0;margin:0"><li>✓ Kingdom</li><li>✓ Phylum or Division</li><li>✓ Class</li><li>✓ Order</li><li>✓ Family</li></ul>';
+
+const r=new THREE.WebGLRenderer({canvas:cv,alpha:true,antialias:true});r.setPixelRatio(Math.min(devicePixelRatio,2));
+const sc=new THREE.Scene();sc.add(new THREE.HemisphereLight(0xffffff,0x887766,1.7));const dl=new THREE.DirectionalLight(0xffffff,1.5);dl.position.set(1,2,3);sc.add(dl);
+const cam=new THREE.OrthographicCamera(-1,1,1,-1,0.1,20);cam.position.set(0,0,5);
+let ppm=1,W=1,H=1;
+function size(){const b=stage.getBoundingClientRect();W=b.width;H=b.height;r.setSize(W,H,false);ppm=L.h*H/1.81;
+  cam.left=-W/2/ppm;cam.right=W/2/ppm;cam.top=H/2/ppm;cam.bottom=-H/2/ppm;cam.updateProjectionMatrix();place(posX)}
+const gl=new GLTFLoader();gl.setMeshoptDecoder(MeshoptDecoder);
+let posX=L.spots[1];
+const model=(await gl.loadAsync('avatar/lecturer-m.glb')).scene;sc.add(model);
+function place(f){posX=f;model.position.set((f-.5)*W/ppm,(H/2-L.feet*H)/ppm,0)}
+const have=new Set();model.traverse(o=>have.add(o.name));
+const hipsRest=model.getObjectByName('Hips').position.y;
+const mixer=new THREE.AnimationMixer(model);const clips={};
+function mirror(c){const t=c.tracks.map(tr=>{const [b,p]=[tr.name.split('.')[0],tr.name.split('.').slice(1).join('.')];
+  const nb=b.startsWith('Left')?'Right'+b.slice(4):b.startsWith('Right')?'Left'+b.slice(5):b;const n=tr.clone();n.name=nb+'.'+p;
+  if(p==='quaternion'){const v=n.values;for(let i=0;i<v.length;i+=4){v[i+1]=-v[i+1];v[i+2]=-v[i+2]}}
+  if(p==='position'){const v=n.values;for(let i=0;i<v.length;i+=3)v[i]=-v[i]}return n});return new THREE.AnimationClip(c.name+'_m',c.duration,t)}
+for(const n of ['Idle','Talking','Pointing','Pointing_Forward','Right_Strafe_Walking']){
+  const c=(await new FBXLoader().loadAsync('avatar/fbx/'+n+'.fbx')).animations[0];const tr=[];
+  for(const t of c.tracks){const nm=t.name.replace('mixamorig','');const b=nm.split('.')[0],p=nm.split('.').slice(1).join('.');
+    if(!have.has(b))continue;const nt=t.clone();nt.name=b+'.'+p;
+    if(p==='position'){ if(b!=='Hips')continue;const v=nt.values;const y0=v[1];
+      for(let i=0;i<v.length;i+=3){v[i]=0;v[i+2]=0;v[i+1]=hipsRest+(v[i+1]-y0)*0.01}}
+    tr.push(nt)}
+  clips[n]=new THREE.AnimationClip(n,c.duration,tr)}
+clips.Left_Strafe=mirror(clips.Right_Strafe_Walking);
+const act={};for(const k in clips)act[k]=mixer.clipAction(clips[k]);
+let cur=act.Idle;cur.play();
+function fadeTo(n,loop=true,t=0.35){const a=act[n];a.reset();a.setLoop(loop?THREE.LoopRepeat:THREE.LoopOnce,Infinity);a.clampWhenFinished=true;
+  a.crossFadeFrom?.(cur,t,false);a.play();if(cur!==a)cur.fadeOut(t);cur=a;return a}
+// face: blink + talking mouth
+const morphs=[];model.traverse(o=>{if(o.morphTargetDictionary)morphs.push(o)});
+function mset(name,v){for(const o of morphs){const i=o.morphTargetDictionary[name];if(i!==undefined)o.morphTargetInfluences[i]=v}}
+let talking=false,nextBlink=2,blinkT=-1;
+function face(t,dt){
+  if(blinkT<0&&t>nextBlink){blinkT=0}
+  if(blinkT>=0){blinkT+=dt;const k=Math.sin(Math.min(1,blinkT/0.18)*Math.PI);mset('eyeBlinkLeft',k);mset('eyeBlinkRight',k);if(blinkT>0.18){blinkT=-1;nextBlink=t+2+Math.random()*3}}
+  if(talking){const m=(Math.sin(t*13)*.5+.5)*(Math.sin(t*5.3)*.5+.5)*0.8;mset('jawOpen',m);mset('mouthFunnel',Math.max(0,Math.sin(t*3.1))*.25)}
+  else{mset('jawOpen',0);mset('mouthFunnel',0);mset('mouthSmileLeft',.25);mset('mouthSmileRight',.25)}}
+// actions
+let busy=false;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function turn(to,ms){const from=model.rotation.y,t0=performance.now();return new Promise(res=>{(function s(){const k=Math.min(1,(performance.now()-t0)/ms),e=k*k*(3-2*k);model.rotation.y=from+(to-from)*e;k<1?requestAnimationFrame(s):res()})()})}
+const toBoard=()=>posX>.5?-0.85:0.85;
+async function point(){if(busy)return;busy=true;const a=fadeTo('Pointing',false);turn(toBoard(),450);await sleep(Math.min(2700,clips.Pointing.duration*1000)-450);turn(0,450);fadeTo(talking?'Talking':'Idle');await sleep(450);busy=false}
+async function walkTo(f){if(busy)return;busy=true;const dir=f>posX?1:-1;fadeTo(dir>0?'Right_Strafe_Walking':'Left_Strafe');
+  const from=posX,dur=Math.abs(f-from)*5200;const t0=performance.now();
+  await new Promise(res=>{(function s(){const k=Math.min(1,(performance.now()-t0)/dur);place(from+(f-from)*k);k<1?requestAnimationFrame(s):res()})()});
+  fadeTo(talking?'Talking':'Idle');busy=false}
+function speak(on){talking=on;if(!busy)fadeTo(on?'Talking':'Idle');
+  if('speechSynthesis' in window){speechSynthesis.cancel();if(on){const u=new SpeechSynthesisUtterance('Living organisms are arranged in a hierarchy, from the biggest group to the smallest. Kingdom is the largest group, and the species is the smallest unit.');u.onend=()=>{talking=false;if(!busy)fadeTo('Idle')};speechSynthesis.speak(u)}}}
+bSpeak.onclick=()=>speak(!talking);bPoint.onclick=point;bR.onclick=()=>walkTo(L.spots[1]);bL.onclick=()=>walkTo(L.spots[0]);
+bDemo.onclick=async()=>{speak(true);await sleep(1500);await point();await sleep(1200);await walkTo(L.spots[0]);await sleep(800);await point();await sleep(1500);await walkTo(L.spots[1])};
+let freeze=false;
+window.T={speak,point,walkTo,spots:L.spots,pose(n,tm,x,ry=0){freeze=true;model.rotation.y=ry;mixer.stopAllAction();const a=act[n];a.reset();a.play();mixer.setTime(tm);place(x);r.render(sc,cam)}};
+const clock=new THREE.Clock();let t=0;
+function loop(){const dt=Math.min(clock.getDelta(),.1);t+=dt;if(!freeze){mixer.update(dt);face(t,dt)}r.render(sc,cam);requestAnimationFrame(loop)}
+size();addEventListener('resize',size);new ResizeObserver(size).observe(stage);msg.textContent='ready';setTimeout(()=>msg.remove(),1500);window.ready=true;loop();
+</script></body></html>
