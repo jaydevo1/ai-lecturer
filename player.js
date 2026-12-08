@@ -240,6 +240,77 @@ function makeEl(tagName, className, text) {
   return element;
 }
 
+/* ---------------------------------------------------------
+   LIVE BOARD: while the lecturer speaks, the points of a list appear one by one and the point
+   being spoken is highlighted (like a teacher writing and underlining on the board).
+   Each point is matched to the sentence where its key words are first spoken; points that
+   are not found are spread evenly. A long list that needs pages keeps the old behaviour.
+   --------------------------------------------------------- */
+let liveItems = [];
+let liveFirst = [];          // liveFirst[i] = the sentence number where point i appears
+const LIVE_STOP = new Set(["the","and","for","with","that","this","from","are","was","were","has","have","its","their","them","they","can","may","will","which","into","than","then","also","such","used","use","using","more","most","each","other","some","any","all"]);
+
+function liveWords(text) {
+  return String(text || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(function (w) { return w.length > 3 && !LIVE_STOP.has(w); });
+}
+
+function liveBuild(sentences) {
+  const n = sentences.length;
+  const lowered = sentences.map(function (t) { return " " + liveWords(t).join(" ") + " "; });
+  const found = [];
+  let from = 0;
+  liveItems.forEach(function (li, i) {
+    const keys = liveWords(li.textContent).sort(function (a, b) { return b.length - a.length; }).slice(0, 2);
+    let at = -1;
+    for (let k = from; k < n && at < 0; k++) {
+      if (keys.some(function (w) { return lowered[k].indexOf(" " + w) >= 0; })) at = k;
+    }
+    if (at >= 0) from = at;
+    found.push(at);
+  });
+  // if the speech names fewer than half of the points, matching is unreliable: spread all points evenly
+  if (found.filter(function (a) { return a >= 0; }).length * 2 < liveItems.length) found.fill(-1);
+  // points that were never found are spread evenly between the neighbours that were
+  liveFirst = found.map(function (at, i) {
+    return at >= 0 ? at : Math.min(n - 1, Math.floor((i * n) / Math.max(1, liveItems.length)));
+  });
+  for (let i = 1; i < liveFirst.length; i++) if (liveFirst[i] < liveFirst[i - 1]) liveFirst[i] = liveFirst[i - 1];
+}
+
+function liveShowAll() {
+  liveItems.forEach(function (li) { li.classList.remove("pending", "now"); li.style.removeProperty("--d"); });
+}
+
+function liveHideAll() {
+  if (!liveItems.length) return;
+  liveItems.forEach(function (li) { li.classList.add("pending"); li.classList.remove("now"); });
+}
+
+// Called every time a new sentence starts being spoken (k = sentence number, starting at 0)
+function liveSync(k) {
+  if (!liveItems.length || boardDotsEl.children.length) return;      // nothing to do, or the list is in pages
+  if (!liveFirst.length) liveBuild(parts);
+  let last = -1;
+  liveItems.forEach(function (li, i) { if (liveFirst[i] <= k) last = i; });
+  const nowAt = last >= 0 ? liveFirst[last] : -1;
+  let newlyShown = 0;
+  liveItems.forEach(function (li, i) {
+    const shown = liveFirst[i] <= k;
+    if (shown && li.classList.contains("pending")) { li.style.setProperty("--d", (newlyShown++ * 0.45) + "s"); }
+    li.classList.toggle("pending", !shown);
+    li.classList.toggle("now", shown && liveFirst[i] === nowAt);
+  });
+}
+
+function liveReset(segment) {
+  liveItems = [];
+  liveFirst = [];
+  if (segment.board && segment.board.type === "list") {
+    liveItems = Array.from(boardContentEl.querySelectorAll(".board-list li"));
+    if (liveItems.length < 2 || liveItems.length > 12) liveItems = [];
+  }
+}
+
 function renderBoard(segment) {
   const board = segment.board;
   boardContentEl.replaceChildren();
@@ -340,6 +411,7 @@ function renderBoard(segment) {
   }
 
   renderMath(boardContentEl);
+  liveReset(segment);
   fitBoardSoon(segment);
 }
 
@@ -420,6 +492,7 @@ function fitBoard(segment) {
     boardDotsEl.append(dot);
   });
   boardDotsEl.hidden = false;
+  liveShowAll(); liveItems = [];                  // a paged list is written page by page, not point by point
   showBoardPage(items, pages, 0);
 
   // turn the page by itself, spread over roughly the time the lecturer needs for this section
@@ -811,12 +884,14 @@ function playCurrent(fromPart) {
 
 // Speaks the next piece: with the natural voice if it is on and working, otherwise the phone voice.
 function speakPart(token, isRetry) {
+  liveSync(partIndex);
   if (cloudActive()) speakChunkCloud(token);
   else speakPartPhone(token, isRetry);
 }
 
 // The whole segment has been spoken: go on to the quiz question, the next segment, or the end.
 function segmentSpoken() {
+  liveShowAll();
   if (lesson.segments[current].endsLesson) {
     finishLesson();                       // a quiz re-teach segment ends the lesson when it is done
   } else if (lesson.segments[current].checkAfter) {
@@ -926,6 +1001,7 @@ function speakPartPhone(token, isRetry) {
 }
 
 function voiceFailed() {
+  liveShowAll();
   isPlaying = false;
   stopSpeaking();
   btnPlay.textContent = "▶ Resume";
@@ -943,6 +1019,7 @@ function showSegment(index, shouldSpeak) {
   const total = lesson.segments.length;
 
   renderBoard(segment);
+  if (shouldSpeak) liveHideAll(); else liveShowAll();
   subtitleEl.textContent = segment.subtitle;
 
   // The top bar shows the topic that is being taught right now

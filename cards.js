@@ -216,6 +216,7 @@ async function init() {
     $("loadingCard").append(btn("Try again", "btn", function () { location.reload(); }));
     return;
   }
+  if (window.trackEvent) window.trackEvent("cards_ready");
   $("loadingCard").hidden = true;
   $("board").hidden = false;
   drawSummary();

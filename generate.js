@@ -95,6 +95,7 @@ uploadForm.addEventListener("submit", async function (event) {
     } catch (storageError) {
       // fine: the docId is also put in the page address below
     }
+    if (window.trackEvent) window.trackEvent("upload");
     window.location.href = "outline.html?doc=" + encodeURIComponent(result.docId);
   } catch (error) {
     console.error(error);

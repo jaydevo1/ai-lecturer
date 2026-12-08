@@ -98,7 +98,7 @@ app.use(express.json({ limit: "25mb" }));
 
 // ---- Gate 1: the access code (every /api route except /api/health) ----
 app.use("/api", function (req, res, next) {
-  if (!ACCESS_CODE || req.path === "/health" || req.method === "OPTIONS") return next();
+  if (!ACCESS_CODE || req.path === "/health" || req.path === "/track" || req.path === "/stats" || req.method === "OPTIONS") return next();
   const given = Buffer.from(String(req.get("x-access-code") || ""));
   const wanted = Buffer.from(ACCESS_CODE);
   // timingSafeEqual compares without leaking how many letters were right
@@ -2587,6 +2587,88 @@ function cleanQuiz(raw) {
   return out;
 }
 
+
+
+/* ---------------------------------------------------------
+   USAGE COUNTER (anonymous)
+   POST /api/track  { vid, event, page, device }   sent by track.js on every page (no access code needed,
+                                                    so we can count people who open the link but never get in)
+   GET  /api/stats?days=14                          for the owner's stats.html page (needs the stats key)
+   Stored once per day as "usage-YYYY-MM-DD" in the same store as lessons. No names, emails or phone numbers.
+   --------------------------------------------------------- */
+const TRACK_EVENTS = new Set(["open", "code_prompt", "code_entered", "upload", "cards_ready"]);
+const usageDays = new Map();          // day -> { data, dirty, timer }
+
+async function usageDay(day) {
+  let rec = usageDays.get(day);
+  if (rec) return rec;
+  const saved = await readCache("usage-" + day);
+  rec = { data: saved && saved.visitors ? saved : { day: day, visitors: {} }, dirty: false, timer: null };
+  usageDays.set(day, rec);
+  if (usageDays.size > 20) usageDays.delete(usageDays.keys().next().value);
+  return rec;
+}
+
+function usageSaveSoon(day, rec) {
+  rec.dirty = true;
+  if (rec.timer) return;
+  rec.timer = setTimeout(async function () {
+    rec.timer = null;
+    if (!rec.dirty) return;
+    rec.dirty = false;
+    try { await writeCache("usage-" + day, rec.data); } catch (error) { console.error("Usage save failed:", describe(error)); }
+  }, 8000);
+}
+
+app.post("/api/track", async function (req, res) {
+  res.json({ ok: true });                          // answer at once, the counting happens after
+  try {
+    const vid = String(req.body.vid || "");
+    const event = String(req.body.event || "");
+    const page = String(req.body.page || "").replace(/[^a-z.]/gi, "").slice(0, 30) || "home";
+    if (!/^[a-f0-9]{16}$/.test(vid) || !TRACK_EVENTS.has(event)) return;
+    const day = new Date().toISOString().slice(0, 10);
+    const rec = await usageDay(day);
+    const visitors = rec.data.visitors;
+    if (!visitors[vid] && Object.keys(visitors).length >= 3000) return;
+    const now = new Date().toISOString();
+    const v = visitors[vid] || (visitors[vid] = { first: now, last: now, device: "", events: {}, pages: {}, n: 0 });
+    if (v.n >= 400) return;                         // one browser cannot flood the numbers
+    v.n++;
+    v.last = now;
+    v.device = req.body.device === "phone" ? "phone" : "desktop";
+    v.events[event] = (v.events[event] || 0) + 1;
+    if (event === "open") v.pages[page] = (v.pages[page] || 0) + 1;
+    usageSaveSoon(day, rec);
+  } catch (error) {
+    console.error("Track failed:", describe(error));
+  }
+});
+
+app.get("/api/stats", async function (req, res) {
+  const KEY = (process.env.STATS_KEY || ACCESS_CODE || "").trim();
+  if (KEY) {
+    const given = Buffer.from(String(req.get("x-stats-key") || ""));
+    const wanted = Buffer.from(KEY);
+    if (given.length !== wanted.length || !crypto.timingSafeEqual(given, wanted)) {
+      return res.status(401).json({ error: "Wrong stats key." });
+    }
+  }
+  const days = Math.min(Math.max(Number(req.query.days) || 14, 1), 60);
+  const out = [];
+  for (let i = 0; i < days; i++) {
+    const day = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+    const rec = await usageDay(day);
+    const list = Object.keys(rec.data.visitors).map(function (id) {
+      const v = rec.data.visitors[id];
+      return { id: id.slice(0, 4), first: v.first, last: v.last, device: v.device, events: v.events, pages: v.pages };
+    }).sort(function (a, b) { return a.last < b.last ? 1 : -1; });
+    const totals = {};
+    list.forEach(function (v) { Object.keys(v.events).forEach(function (e) { totals[e] = (totals[e] || 0) + 1; }); });   // people who did each thing
+    out.push({ day: day, visitors: list.length, people: totals, list: list });
+  }
+  res.json({ days: out });
+});
 
 /* ---------------------------------------------------------
    14d. EXAM CARDS  (POST /api/cards)

@@ -992,3 +992,9 @@ body.controls-hidden .stage { aspect-ratio: auto; height: calc(100svh - var(--to
   50% { box-shadow: 0 0 0 7px rgba(91, 108, 255, 0.35); border-color: #5b6cff; }
 }
 @media (prefers-reduced-motion: reduce) { .btn-gear.gear-glow { animation: none; box-shadow: 0 0 0 4px rgba(91, 108, 255, 0.35); } }
+
+
+/* ---- live board: points appear one by one and the spoken one is highlighted ---- */
+.board-list li { transition: opacity 0.5s ease var(--d, 0s), transform 0.5s ease var(--d, 0s), background-color 0.4s ease; border-radius: 6px; }
+.board-list li.pending { opacity: 0; transform: translateY(6px); }
+.board-list li.now { background: rgba(255, 213, 74, 0.38); }

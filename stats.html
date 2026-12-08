@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Usage | Noveda</title>
+  <link rel="icon" type="image/svg+xml" href="images/noveda-icon.svg">
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; background: #f6f7fb; color: #1b1d2a; }
+    main { max-width: 760px; margin: 0 auto; padding: 18px 16px 60px; }
+    h1 { font-size: 1.3rem; margin: 6px 0 4px; }
+    p.note { color: #667; font-size: 0.85rem; margin: 0 0 14px; }
+    .card { background: #fff; border-radius: 16px; padding: 14px; margin-bottom: 12px; box-shadow: 0 2px 10px rgba(30,40,90,.07); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .stat { flex: 1 1 90px; background: #eef0fb; border-radius: 12px; padding: 10px; text-align: center; }
+    .stat b { display: block; font-size: 1.4rem; }
+    .stat span { font-size: 0.75rem; color: #556; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; margin-top: 10px; }
+    th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid #e6e8f2; }
+    input, button { font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid #ccd; }
+    button { background: #4f46e5; color: #fff; border: 0; cursor: pointer; }
+    #msg { color: #b42318; }
+    details summary { cursor: pointer; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Noveda usage</h1>
+    <p class="note">Anonymous counts only. People are counted once per day per browser. No names, emails or PDFs are stored.</p>
+    <div class="card" id="keyCard">
+      <p style="margin-top:0">Enter your stats key (the same as the access code unless you set STATS_KEY on Render).</p>
+      <input id="keyIn" type="password" placeholder="Stats key">
+      <button id="go" type="button">Show</button>
+      <p id="msg"></p>
+    </div>
+    <div id="out"></div>
+  </main>
+  <script src="config.js"></script>
+  <script>
+    (function () {
+      var cfg = window.APP_CONFIG || {};
+      var local = ["127.0.0.1", "localhost", ""].indexOf(location.hostname) >= 0;
+      var base = local ? "http://127.0.0.1:3000" : String(cfg.serverUrl || "").replace(/\/+$/, "");
+      var keyIn = document.getElementById("keyIn"), msg = document.getElementById("msg"), out = document.getElementById("out");
+      try { keyIn.value = localStorage.getItem("statsKey") || ""; } catch (e) {}
+      function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+      function stat(label, n) { var d = el("div", "stat"); d.append(el("b", "", String(n || 0)), el("span", "", label)); return d; }
+      function time(iso) { return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+      async function load() {
+        msg.textContent = "";
+        try { localStorage.setItem("statsKey", keyIn.value.trim()); } catch (e) {}
+        var res;
+        try { res = await fetch(base + "/api/stats?days=14", { headers: { "x-stats-key": keyIn.value.trim() } }); }
+        catch (e) { msg.textContent = "Could not reach the server (it may be waking up). Try again in a minute."; return; }
+        if (!res.ok) { msg.textContent = res.status === 401 ? "Wrong key." : "Something went wrong."; return; }
+        var data = await res.json();
+        out.textContent = "";
+        document.getElementById("keyCard").hidden = true;
+        data.days.forEach(function (d) {
+          var card = el("div", "card");
+          card.append(el("h2", "", d.day));
+          card.lastChild.style.cssText = "font-size:1rem;margin:0 0 8px";
+          var row = el("div", "row");
+          row.append(stat("opened the link", d.visitors), stat("asked for code", d.people.code_prompt), stat("entered code", d.people.code_entered), stat("uploaded a PDF", d.people.upload), stat("made exam cards", d.people.cards_ready));
+          card.append(row);
+          if (d.list.length) {
+            var det = el("details");
+            det.append(el("summary", "", "Visitors today (" + d.list.length + ")"));
+            var t = el("table");
+            var head = el("tr"); ["Id", "Device", "Last seen", "Did"].forEach(function (h) { head.append(el("th", "", h)); }); t.append(head);
+            d.list.forEach(function (v) {
+              var r = el("tr");
+              var did = Object.keys(v.events).map(function (k) { return k.replace("_", " ") + (v.events[k] > 1 ? " x" + v.events[k] : ""); }).join(", ");
+              r.append(el("td", "", v.id), el("td", "", v.device), el("td", "", time(v.last)), el("td", "", did));
+              t.append(r);
+            });
+            det.append(t); card.append(det);
+          }
+          out.append(card);
+        });
+      }
+      document.getElementById("go").addEventListener("click", load);
+      keyIn.addEventListener("keydown", function (e) { if (e.key === "Enter") load(); });
+      if (keyIn.value) load();
+    })();
+  </script>
+</body>
+</html>

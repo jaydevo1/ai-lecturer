@@ -297,9 +297,11 @@ async function apiFetch(path, options) {
     if (response.status !== 401) return response;
 
     // 401 = the server wants an access code
+    if (window.trackEvent) window.trackEvent("code_prompt");
     const typed = window.prompt("Enter the access code to use this site:");
     if (!typed) return response;                       // cancelled: give back the 401
     try { localStorage.setItem(ACCESS_CODE_KEY, typed.trim()); } catch (error) { /* ignore */ }
+    if (window.trackEvent) window.trackEvent("code_entered");
   }
   return fetch(SERVER_URL + path, options);
 }
