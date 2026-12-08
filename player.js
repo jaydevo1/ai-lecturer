@@ -67,6 +67,148 @@ function setFace(name) {
   if (name === currentFace) return;
   currentFace = name;
   if (faceImgEl) faceImgEl.src = FACES[name];
+  boxFace(name);                       // the new waist-up lecturer follows the same mouth shapes
+}
+
+// =====================================================================
+// THE WAIST-UP LECTURER (rounded box). Made from one base picture, a few short
+// video clips (gestures, head turns, glances) and small mouth / blink overlays.
+// If anything fails to load, the old round photo tile stays (nothing breaks).
+// =====================================================================
+const BOX_DIR = "images/lecturer/";
+// Where each overlay sits inside the box, in percent of the box (made by the picture script)
+const BOX_GEO = {
+  m: { left: 33.924, top: 20.566, w: 30.886, h: 19.245 },       // all mouth shapes share one place
+  blink: { left: 30.633, top: 12.736, w: 37.468, h: 12.83 }
+};
+const BOX_GESTURES = ["gA", "gB", "gC"];                       // while he speaks: one hand, two hands, pinch
+const BOX_HEADS = ["hl", "hr", "hd"];                          // in pauses: head turns left / right, dips down
+const BOX_EYES = ["el", "er", "ed"];                           // quick eye glances
+const boxEl = document.getElementById("lecturerBox");
+let boxReady = false;          // the base picture loaded
+let boxBusy = "";              // "" | "gesture" | "head" (a clip is playing)
+let boxClips = {};             // name -> <video>
+let boxMouthEl = null, boxBlinkEl = null, boxInnerEl = null;
+let boxLastGesture = "", nextGestureAt = 0, nextIdleAt = 0, boxCurrentClip = null;
+const boxReduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function boxActive() { return boxReady && stageEl && stageEl.classList.contains("has-box"); }
+
+function boxPosition(el, g) {
+  el.style.left = g.left + "%"; el.style.top = g.top + "%";
+  el.style.width = g.w + "%"; el.style.height = g.h + "%";
+}
+
+function boxInit() {
+  if (!boxEl) return;
+  boxInnerEl = document.getElementById("boxInner");
+  const base = document.getElementById("boxBase");
+  boxMouthEl = document.createElement("img");
+  boxMouthEl.className = "box-mouth"; boxMouthEl.alt = ""; boxPosition(boxMouthEl, BOX_GEO.m); boxMouthEl.style.visibility = "hidden";
+  boxBlinkEl = document.createElement("img");
+  boxBlinkEl.className = "box-blink"; boxBlinkEl.alt = ""; boxPosition(boxBlinkEl, BOX_GEO.blink); boxBlinkEl.style.visibility = "hidden";
+  boxBlinkEl.src = BOX_DIR + "blink.webp";
+  ["ah", "eh", "oo", "fv"].forEach(function (s) { new Image().src = BOX_DIR + "m-" + s + ".webp"; });
+  // One small video per clip. Each starts and ends exactly on the base picture, so the swap is invisible.
+  BOX_GESTURES.concat(BOX_HEADS, BOX_EYES).forEach(function (name) {
+    const v = document.createElement("video");
+    v.className = "box-clip"; v.muted = true; v.playsInline = true; v.preload = "auto";
+    v.setAttribute("muted", ""); v.setAttribute("playsinline", ""); v.disablePictureInPicture = true;
+    v.style.visibility = "hidden";
+    v.src = BOX_DIR + name + ".mp4";
+    v.addEventListener("ended", function () { boxClipDone(name); });
+    v.addEventListener("error", function () { delete boxClips[name]; });
+    boxClips[name] = v;
+    boxInnerEl.appendChild(v);
+  });
+  boxInnerEl.appendChild(boxMouthEl);
+  boxInnerEl.appendChild(boxBlinkEl);
+  base.addEventListener("load", function () { boxReady = true; boxRefresh(); });
+  base.addEventListener("error", function () { boxReady = false; boxRefresh(); });
+  if (base.complete && base.naturalWidth > 0) { boxReady = true; boxRefresh(); }
+}
+
+// The box shows for the male lecturer (the female set keeps the round tile for now)
+function boxRefresh() {
+  if (!stageEl) return;
+  const on = boxReady && lecturerGender !== "female";
+  stageEl.classList.toggle("has-box", on);
+  if (boxEl) boxEl.hidden = !on;
+}
+
+function boxFace(name) {
+  if (!boxActive() || !boxMouthEl) return;
+  const s = name === "ee" ? "eh" : name;                       // the wide-teeth shape is not used
+  if (s === "ah" || s === "eh" || s === "oo" || s === "fv") {
+    boxMouthEl.src = BOX_DIR + "m-" + s + ".webp"; boxMouthEl.style.visibility = "visible";
+  } else {
+    boxMouthEl.style.visibility = "hidden";
+  }
+  boxBlinkEl.style.visibility = name === "blink" ? "visible" : "hidden";
+}
+
+function boxPlay(name) {
+  const v = boxClips[name];
+  if (!v || boxBusy || !boxActive()) return false;
+  boxBusy = BOX_GESTURES.indexOf(name) >= 0 ? "gesture" : "head";
+  boxCurrentClip = name;
+  boxEl.classList.toggle("busy-head", boxBusy === "head");       // mouth and blink pictures hide while the head moves
+  try { v.currentTime = 0; v.playbackRate = 1; } catch (e) {}
+  v.style.visibility = "visible";
+  const p = v.play();
+  if (p && p.catch) p.catch(function () { boxClipDone(name); });
+  return true;
+}
+
+function boxClipDone(name) {
+  const v = boxClips[name];
+  if (v) { v.style.visibility = "hidden"; try { v.pause(); v.currentTime = 0; } catch (e) {} }
+  boxBusy = ""; boxCurrentClip = null;
+  if (boxEl) boxEl.classList.remove("busy-head");
+}
+
+function boxPick(list, avoid) {
+  const options = list.filter(function (n) { return n !== avoid && boxClips[n]; });
+  return options.length ? options[Math.floor(Math.random() * options.length)] : "";
+}
+
+// Called every frame: decides when he gestures (while speaking) or glances and turns (when quiet)
+function boxTick(now) {
+  if (!boxActive() || boxBusy || boxReduceMotion || document.hidden) return;
+  if (speakingNow) {
+    if (nextGestureAt === 0) nextGestureAt = now + 1500;
+    if (now >= nextGestureAt) {
+      const g = boxPick(BOX_GESTURES, boxLastGesture);
+      if (g && boxPlay(g)) boxLastGesture = g;
+      nextGestureAt = now + 3500 + Math.random() * 3500;      // not too often, he is calm
+    }
+  } else {
+    if (nextIdleAt === 0) nextIdleAt = now + 4000;
+    if (now >= nextIdleAt) {
+      // waiting for the learner: only a glance, a head turn or a look down, never a hand gesture
+      const pool = Math.random() < 0.5 ? BOX_EYES : BOX_HEADS;
+      const n = boxPick(pool, boxCurrentClip);
+      if (n) boxPlay(n);
+      nextIdleAt = now + 5000 + Math.random() * 6000;
+    }
+  }
+}
+
+// Between two sentences he sometimes turns his head or looks at his notes, never while a clip is already running
+let boxPauseTimer = 0;
+function boxPause() {
+  if (!boxActive() || boxReduceMotion) return;
+  clearTimeout(boxPauseTimer);
+  if (Math.random() > 0.35) return;
+  boxPauseTimer = setTimeout(function () {
+    if (speakingNow || boxBusy) return;
+    boxPlay(boxPick(BOX_HEADS.concat(BOX_EYES), ""));
+  }, 260);
+}
+function boxResume() {
+  clearTimeout(boxPauseTimer);
+  // speech started again while his head was turned: finish the move quickly so the mouth can show
+  if (boxBusy === "head" && boxCurrentClip && boxClips[boxCurrentClip]) boxClips[boxCurrentClip].playbackRate = 3;
 }
 
 // What drives the mouth:
@@ -113,6 +255,7 @@ function faceLoop(now) {
   }
   if (want !== currentFace && (want === "closed" || want === "blink" || now - lastSwap > 110)) { setFace(want); lastSwap = now; }
   if (mouthEl) mouthEl.setAttribute("ry", (3 + mouthLevel * 9).toFixed(1));   // the drawn teacher (backup picture)
+  boxTick(now);
   requestAnimationFrame(faceLoop);
 }
 requestAnimationFrame(faceLoop);
@@ -578,6 +721,7 @@ function applyLecturer(gender) {
   if (faceImgEl) faceImgEl.src = FACES[currentFace] || FACES.closed;
   const picker = document.getElementById("lecturerSelect");
   if (picker) picker.value = lecturerGender;
+  boxRefresh();
 }
 
 function pickVoice() {
@@ -632,6 +776,7 @@ function fillVoicePicker() {
 }
 
 applyLecturer(savedLecturer() || detectLecturer());
+boxInit();   // the waist-up lecturer box (needs the lecturer choice above)
 
 // The settings choice: Male / Female lecturer (face and voice together)
 (function setupLecturerChoice() {
@@ -850,8 +995,10 @@ function setSpeaking(isSpeaking) {
   speakingDotEl.classList.toggle("is-speaking", isSpeaking);
   speakingNow = isSpeaking;
   if (isSpeaking) {
+    boxResume();
     statusEl.textContent = "Speaking...";
   } else {
+    boxPause();
     usingCloudAudio = false;
     statusEl.textContent = isPlaying ? "Teaching" : "Paused";
   }

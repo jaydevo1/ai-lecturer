@@ -998,3 +998,52 @@ body.controls-hidden .stage { aspect-ratio: auto; height: calc(100svh - var(--to
 .board-list li { transition: opacity 0.5s ease var(--d, 0s), transform 0.5s ease var(--d, 0s), background-color 0.4s ease; border-radius: 6px; }
 .board-list li.pending { opacity: 0; transform: translateY(6px); }
 .board-list li.now { background: rgba(255, 213, 74, 0.38); }
+
+
+/* =========================================================
+   THE WAIST-UP LECTURER: a rounded box in the same corner where the round tile was.
+   Shown only when player.js says it is ready (class "has-box" on the stage); the round tile is the fallback.
+   ========================================================= */
+.lecturer-box { display: none; }
+.stage.has-box .lecturer-tile { display: none; }
+.stage.has-box .lecturer-box {
+  display: block;
+  position: absolute;
+  right: 4%;
+  bottom: 15%;
+  width: clamp(110px, 34cqw, 160px);
+  aspect-ratio: 400 / 536;
+  z-index: 4;
+}
+.lecturer-box[hidden] { display: none !important; }
+.box-frame {
+  position: relative;
+  width: 100%; height: 100%;
+  border-radius: 16%/12%;
+  overflow: hidden;
+  border: 3px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+  background: #8ea3b5;
+  transition: box-shadow 0.25s;
+}
+/* green glow while he speaks (same idea as the old ring) */
+.stage:has(.speaking-dot.is-speaking) .box-frame {
+  box-shadow: 0 0 0 3px rgba(59, 178, 115, 0.9), 0 0 20px rgba(59, 178, 115, 0.65), 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+/* all layers sit exactly on top of each other */
+.box-inner { position: absolute; inset: 0; transform-origin: 50% 100%; animation: box-breathe 5.5s ease-in-out infinite; }
+.box-inner > img.box-base,
+.box-inner > video.box-clip { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.box-inner > img.box-mouth,
+.box-inner > img.box-blink { position: absolute; pointer-events: none; }
+.lecturer-box.busy-head .box-mouth,
+.lecturer-box.busy-head .box-blink { visibility: hidden !important; }
+/* he breathes: a tiny rise inside the frame (the frame itself stays still) */
+@keyframes box-breathe {
+  0%, 100% { transform: scale(1.012) translateY(0); }
+  50%      { transform: scale(1.02) translateY(-1px); }
+}
+@media (min-width: 800px) {
+  .stage.has-box .lecturer-box { right: 4%; bottom: 12%; width: clamp(100px, 14cqw, 210px); }
+}
+@media (prefers-reduced-motion: reduce) { .box-inner { animation: none !important; } }
