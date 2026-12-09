@@ -24,12 +24,6 @@
       <!-- player.js shows this link only for lessons made from an uploaded document -->
     </div>
     <div class="topbar-tools">
-      <!-- computer only: quick copies of two Settings (they stay in sync with Settings) -->
-      <select class="quick-sel" id="quickLecturer" aria-label="Lecturer">
-        <option value="male">Lecturer: Male</option>
-        <option value="female">Lecturer: Female</option>
-      </select>
-      <select class="quick-sel" id="quickVoice" aria-label="Voice type" hidden></select>
       <a class="contents-link" id="contentsLink" href="outline.html" hidden>Contents</a>
       <button class="chip chip-end" type="button">End</button>
     </div>
@@ -251,7 +245,7 @@
             <option value="1.5">1.5x</option>
           </select>
         </div>
-        <div class="sheet-row"><span>Lecturer</span>
+        <div class="sheet-row" id="lecturerRow" hidden><span>Lecturer</span>
           <select class="btn" id="lecturerSelect" aria-label="Lecturer">
             <option value="male">Male</option>
             <option value="female">Female</option>
@@ -259,8 +253,9 @@
         </div>
         <div class="sheet-row" id="voiceModeRow" hidden><span>Voice type</span>
           <select class="btn" id="voiceMode" aria-label="Voice type">
-            <option value="phone">Phone voice</option>
             <option value="natural">Natural voice (beta)</option>
+            <option value="gemini">Better voice (Gemini, limited)</option>
+            <option value="phone">Phone voice</option>
           </select>
         </div>
         <div class="sheet-row"><span>Phone voice</span>

@@ -1,7 +1,9 @@
-UPDATE 42 - the waist-up lecturer (this also includes the live board highlight from update 39)
+EVERYTHING IN ONE (replaces v3out42, 43, 44, 45)
 
-1. Copy everything in this folder over your project folder (replace when asked):
-   classroom.html, classroom.css, player.js, and the new folder images/lecturer/
-2. git add . / git commit / git push (from the MAIN project folder).
-3. Test on your phone (hard refresh once). You should see him in a rounded box where the circle was.
-If anything fails to load, the old round photo shows instead. Nothing else changes.
+Copy ALL of this over your project folder (say Yes to replace):
+  classroom.html, classroom.css, player.js
+  server/server.js
+  images/lecturer/   (the lecturer clips)
+  voice-service/     (NEW folder: the voice server)
+Then, from the MAIN project folder: git add . / git commit -m "lecturer box, app voice" / git push
+Then follow voice-service/README.txt to make the second Render service.

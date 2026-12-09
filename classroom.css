@@ -1047,3 +1047,19 @@ body.controls-hidden .stage { aspect-ratio: auto; height: calc(100svh - var(--to
   .stage.has-box .lecturer-box { right: 4%; bottom: 12%; width: clamp(100px, 14cqw, 210px); }
 }
 @media (prefers-reduced-motion: reduce) { .box-inner { animation: none !important; } }
+
+
+/* =========================================================
+   Computer: slimmer top bar (so it never touches the board) and the arrow that pins the control panel open
+   ========================================================= */
+.ctrl-toggle.is-pinned svg { transform: rotate(0deg); }
+body.controls-hidden .ctrl-toggle.is-pinned svg { transform: rotate(0deg); }
+@media (min-width: 800px) {
+  .topbar { padding: 6px 28px 12px; }
+  .topbar-label { font-size: 0.68rem; }
+  .topbar-title { font-size: 1.02rem; }
+  .topbar-tools .contents-link, .topbar-tools .chip-end { padding: 5px 12px; }
+  .topbar:hover, body:not(.controls-hidden) .topbar { padding-bottom: 8px; }
+  /* a little more air between the top bar and the board */
+  .board { top: calc(10.25% + 16px); height: calc(52.8% - 16px); }
+}

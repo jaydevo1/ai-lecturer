@@ -1944,13 +1944,17 @@ function friendlyError(error) {
    14. ROUTES
    --------------------------------------------------------- */
 app.get("/api/health", function (req, res) {
-  res.json({ ok: true, models: MODEL_LIST, timeoutSeconds: TIMEOUT_MS / 1000, groq: groqKeyStatus, voice: TTS_ON ? { on: true, name: TTS_VOICE, female: TTS_VOICE_FEMALE } : { on: false } });
+  res.json({ ok: true, models: MODEL_LIST, timeoutSeconds: TIMEOUT_MS / 1000, groq: groqKeyStatus, voice: TTS_ON ? { on: true, engine: PIPER_URL ? "piper" : "gemini", gemini: GEMINI_TTS_ON, name: PIPER_URL ? "Ryan" : TTS_VOICE, female: PIPER_URL ? "Lessac" : TTS_VOICE_FEMALE } : { on: false } });
 });
 
 // ---- Natural voice for the classroom (Gemini text-to-speech) ----
 // Each piece of text is made ONCE, saved, and then served to everybody from the saved copy.
 // Switch it on with TTS_ENABLED=1 on Render. If Google refuses (daily limit), the classroom quietly uses the phone voice.
-const TTS_ON = ["1", "true", "yes", "on"].indexOf(String(process.env.TTS_ENABLED || "").toLowerCase()) >= 0;
+// The app's own voice: Piper (free, open source) on a separate small Render service. If VOICE_SERVICE_URL is set, it is used.
+const PIPER_URL = String(process.env.VOICE_SERVICE_URL || "").trim().replace(/\/+$/, "");
+const PIPER_KEY = String(process.env.VOICE_KEY || "").trim();
+const GEMINI_TTS_ON = ["1", "true", "yes", "on"].indexOf(String(process.env.TTS_ENABLED || "").toLowerCase()) >= 0;   // the limited Gemini voice
+const TTS_ON = Boolean(PIPER_URL) || GEMINI_TTS_ON;
 const TTS_VOICE = String(process.env.TTS_VOICE || "Charon").trim();                 // the male lecturer
 const TTS_VOICE_FEMALE = String(process.env.TTS_VOICE_FEMALE || "Kore").trim();     // the female lecturer
 const TTS_MODEL_ORDER = String(process.env.TTS_MODELS || "gemini-3.8-flash-lite-tts,gemini-3.8-flash-tts").split(",").map(function (m) { return m.trim(); }).filter(Boolean);
@@ -1981,6 +1985,26 @@ function wavToMp3(wav) {
     return Buffer.concat(out);
   });
 }
+
+// Asks the Piper voice service for speech (WAV), then makes a small MP3 of it
+async function makeSpeechPiper(text, gender) {
+  const r = await fetch(PIPER_URL + "/speak", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Voice-Key": PIPER_KEY },
+    body: JSON.stringify({ text: text, gender: gender }),
+    signal: AbortSignal.timeout(100000)          // a sleeping free service needs up to a minute to wake
+  });
+  if (!r.ok) throw new Error("voice service HTTP " + r.status);
+  const wav = Buffer.from(await r.arrayBuffer());
+  try { return { bytes: await wavToMp3(wav), mime: "audio/mpeg", model: "piper" }; }
+  catch (e) { console.log("[voice] MP3 step failed, sending WAV: " + e.message); return { bytes: wav, mime: "audio/wav", model: "piper" }; }
+}
+
+// Wakes the voice service while the student is still reading (free Render services sleep when idle)
+app.get("/api/voice-warm", function (req, res) {
+  if (PIPER_URL) fetch(PIPER_URL + "/health", { signal: AbortSignal.timeout(90000) }).catch(function () { /* it will wake anyway */ });
+  res.json({ ok: true });
+});
 
 // Asks Google for speech; returns audio bytes and what kind of file it is
 async function makeSpeech(text, voiceName) {
@@ -2030,7 +2054,10 @@ app.post("/api/voice", async function (req, res) {
   if (!TTS_ON) return res.status(503).json({ error: "The natural voice is switched off.", fallback: true });
   const text = String((req.body && req.body.text) || "").replace(/\s+/g, " ").trim();
   if (!text || text.length > 700) return res.status(400).json({ error: "Text must be 1 to 700 characters." });
-  const voiceName = (req.body && req.body.gender === "female") ? TTS_VOICE_FEMALE : TTS_VOICE;
+  const female = Boolean(req.body && req.body.gender === "female");
+  // the app's own voice (Piper) is the default; the learner can pick the limited Gemini voice in settings if it is switched on
+  const usePiper = Boolean(PIPER_URL) && !(req.body && req.body.engine === "gemini" && GEMINI_TTS_ON);
+  const voiceName = usePiper ? (female ? "piper-lessac" : "piper-ryan") : (female ? TTS_VOICE_FEMALE : TTS_VOICE);
   const key = crypto.createHash("sha1").update(voiceName + "|" + text).digest("hex");
   try {
     let saved = await store.voiceGet(key);
@@ -2040,11 +2067,11 @@ app.post("/api/voice", async function (req, res) {
     else {
       const today = new Date().toISOString().slice(0, 10);
       if (ttsDay !== today) { ttsDay = today; ttsMade = 0; }
-      if (ttsMade >= TTS_DAILY_MAX) return res.status(503).json({ error: "Today's voice allowance is used up.", fallback: true });
+      if (!usePiper && ttsMade >= TTS_DAILY_MAX) return res.status(503).json({ error: "Today's voice allowance is used up.", fallback: true });
       let job = ttsInFlight.get(key);
       if (!job) {
-        ttsMade++;
-        job = makeSpeech(text, voiceName).finally(function () { ttsInFlight.delete(key); });
+        if (!usePiper) ttsMade++;
+        job = (usePiper ? makeSpeechPiper(text, female ? "female" : "male") : makeSpeech(text, voiceName)).finally(function () { ttsInFlight.delete(key); });
         ttsInFlight.set(key, job);
       }
       const made = await job;

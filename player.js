@@ -117,7 +117,7 @@ function boxInit() {
     v.style.visibility = "hidden";
     v.src = BOX_DIR + name + ".mp4";
     v.addEventListener("ended", function () { boxClipDone(name); });
-    v.addEventListener("error", function () { delete boxClips[name]; });
+    v.addEventListener("error", function () { boxLog("clip " + name + " failed to load (code " + (v.error && v.error.code) + ")"); delete boxClips[name]; });
     boxClips[name] = v;
     boxInnerEl.appendChild(v);
   });
@@ -126,6 +126,20 @@ function boxInit() {
   base.addEventListener("load", function () { boxReady = true; boxRefresh(); });
   base.addEventListener("error", function () { boxReady = false; boxRefresh(); });
   if (base.complete && base.naturalWidth > 0) { boxReady = true; boxRefresh(); }
+}
+
+// Test helper: open the classroom with ?lecdebug=1 to see what the lecturer box is doing (for finding problems on one computer)
+if (/[?&]lecdebug=1/.test(location.search)) {
+  const dbg = document.createElement("pre");
+  dbg.style.cssText = "position:fixed;left:6px;bottom:6px;z-index:99999;margin:0;padding:6px 8px;background:rgba(0,0,0,.8);color:#9f9;font:11px/1.35 monospace;max-width:92vw;white-space:pre-wrap;border-radius:6px;pointer-events:none";
+  document.body.appendChild(dbg);
+  setInterval(function () {
+    const names = Object.keys(boxClips);
+    const states = names.map(function (n) { return n + ":" + boxClips[n].readyState; }).join(" ");
+    dbg.textContent = "box ready=" + boxReady + " active=" + boxActive() + " busy=" + (boxBusy || "-") + " clip=" + (boxCurrentClip || "-") +
+      "\nspeaking=" + speakingNow + " hidden=" + document.hidden + " reduceMotion=" + boxReduceMotion +
+      "\nclips(" + names.length + "/9) readyState(4=loaded): " + states + "\n" + boxLogLines.join("\n");
+  }, 500);
 }
 
 // The box shows for the male lecturer (the female set keeps the round tile for now)
@@ -156,9 +170,15 @@ function boxPlay(name) {
   try { v.currentTime = 0; v.playbackRate = 1; } catch (e) {}
   v.style.visibility = "visible";
   const p = v.play();
-  if (p && p.catch) p.catch(function () { boxClipDone(name); });
+  if (p && p.catch) p.catch(function (e) { boxLog("play " + name + " refused: " + (e && e.name)); boxClipDone(name); });
+  // safety: if a clip never reports "ended" (slow or blocked video), free him after a few seconds so he never gets stuck
+  clearTimeout(boxWatchdog);
+  boxWatchdog = setTimeout(function () { if (boxBusy && boxCurrentClip === name) { boxLog("clip " + name + " stuck, reset"); boxClipDone(name); } }, 3000);
   return true;
 }
+let boxWatchdog = 0;
+const boxLogLines = [];
+function boxLog(t) { boxLogLines.push(t); if (boxLogLines.length > 6) boxLogLines.shift(); }
 
 function boxClipDone(name) {
   const v = boxClips[name];
@@ -174,7 +194,7 @@ function boxPick(list, avoid) {
 
 // Called every frame: decides when he gestures (while speaking) or glances and turns (when quiet)
 function boxTick(now) {
-  if (!boxActive() || boxBusy || boxReduceMotion || document.hidden) return;
+  if (!boxActive() || boxBusy || document.hidden) return;   // (the Windows "reduce animations" setting is NOT used here: the lecturer is the lesson)
   if (speakingNow) {
     if (nextGestureAt === 0) nextGestureAt = now + 1500;
     if (now >= nextGestureAt) {
@@ -197,7 +217,7 @@ function boxTick(now) {
 // Between two sentences he sometimes turns his head or looks at his notes, never while a clip is already running
 let boxPauseTimer = 0;
 function boxPause() {
-  if (!boxActive() || boxReduceMotion) return;
+  if (!boxActive()) return;
   clearTimeout(boxPauseTimer);
   if (Math.random() > 0.35) return;
   boxPauseTimer = setTimeout(function () {
@@ -775,7 +795,7 @@ function fillVoicePicker() {
   if (chosenVoice) picker.value = chosenVoice.name;
 }
 
-applyLecturer(savedLecturer() || detectLecturer());
+applyLecturer("male");        // one lecturer for now (the female set is not made yet)
 boxInit();   // the waist-up lecturer box (needs the lecturer choice above)
 
 // The settings choice: Male / Female lecturer (face and voice together)
@@ -797,7 +817,7 @@ if (speechSupported) {
   chosenVoice = pickVoice();
   // Chrome loads its voice list a moment after the page opens
   window.speechSynthesis.onvoiceschanged = function () {
-    if (!savedLecturer()) applyLecturer(detectLecturer());   // no saved choice yet: follow the phone's voices
+    // (the lecturer is always the male one for now, whatever voices the phone has)
     chosenVoice = pickVoice(); fillVoicePicker();
   };
   fillVoicePicker();
@@ -835,7 +855,12 @@ let audioCtx = null, gainNode = null, currentSource = null;
 const clipCache = new Map();       // text -> promise of the decoded sound
 
 function wantsNatural() {
-  try { return localStorage.getItem("voiceMode") === "natural"; } catch (e) { return false; }
+  // No choice saved yet: the app's own voice is the default when the server has it (CLOUD.defaultOn)
+  try { const v = localStorage.getItem("voiceMode"); return v === null ? Boolean(CLOUD.defaultOn) : (v === "natural" || v === "gemini"); } catch (e) { return Boolean(CLOUD.defaultOn); }
+}
+// Which engine the server should use: the app's own voice, or the limited Gemini one when the learner chose it
+function voiceEngine() {
+  try { return localStorage.getItem("voiceMode") === "gemini" ? "gemini" : "app"; } catch (e) { return "app"; }
 }
 function cloudActive() {
   return CLOUD.available && wantsNatural() && Date.now() > cloudDownUntil;
@@ -870,13 +895,13 @@ function stopClip() {
 
 // Downloads one clip and turns it into sound. Remembered, so repeating is instant.
 function getClip(text) {
-  const cacheKey = lecturerGender + "|" + text;
+  const cacheKey = voiceEngine() + "|" + lecturerGender + "|" + text;
   if (clipCache.has(cacheKey)) return clipCache.get(cacheKey);
   const job = (async function () {
     let response;
-    const timeout = new Promise(function (_, reject) { setTimeout(function () { reject(new Error("voice took too long")); }, 75000); });
+    const timeout = new Promise(function (_, reject) { setTimeout(function () { reject(new Error("voice took too long")); }, 110000); });
     response = await Promise.race([
-      apiFetch("/api/voice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text, gender: lecturerGender }) }),
+      apiFetch("/api/voice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text, gender: lecturerGender, engine: voiceEngine() }) }),
       timeout
     ]);
     if (!response.ok) throw new Error("voice HTTP " + response.status);
@@ -964,11 +989,18 @@ function speakChunkCloud(token) {
     const info = await response.json();
     if (!info.voice || !info.voice.on) return;
     CLOUD.available = true;
+    CLOUD.defaultOn = info.voice.engine === "piper";           // the app's own voice is the default choice
+    if (CLOUD.defaultOn) apiFetch("/api/voice-warm").catch(function () { /* fine */ });   // wake the voice server while the student reads
     const row = document.getElementById("voiceModeRow");
     const select = document.getElementById("voiceMode");
     if (row && select) {
       row.hidden = false;
-      select.value = wantsNatural() ? "natural" : "phone";
+      if (CLOUD.defaultOn) { const opt = select.querySelector('option[value="natural"]'); if (opt) opt.textContent = "App voice (recommended)"; }
+      // the Gemini choice only exists when the server has it switched on
+      if (!info.voice.gemini) { const g = select.querySelector('option[value="gemini"]'); if (g) g.remove(); }
+      let savedMode = null;
+      try { savedMode = localStorage.getItem("voiceMode"); } catch (e) { /* fine */ }
+      select.value = (savedMode === "gemini" && info.voice.gemini) ? "gemini" : (wantsNatural() ? "natural" : "phone");
       select.addEventListener("change", function () {
         try { localStorage.setItem("voiceMode", select.value); } catch (e) { /* fine */ }
         cloudDownUntil = 0;
@@ -1719,7 +1751,8 @@ loadLesson();
   const bigScreen = window.matchMedia("(min-width: 800px) and (hover: hover)").matches;
   let saved = null;
   try { saved = localStorage.getItem("controlsHidden"); } catch (e) { /* fine */ }
-  let hidden = saved === null ? bigScreen : saved === "1";
+  let hidden = bigScreen ? true : (saved === null ? false : saved === "1");   // computer: the classroom never shrinks, the panel only overlays
+  let pinned = false;                                                        // computer: opened by the arrow, stays until the arrow is pressed again
 
   function apply() {
     document.body.classList.toggle("controls-hidden", hidden);
@@ -1732,8 +1765,11 @@ loadLesson();
   apply();
 
   toggleEl.addEventListener("click", function () {
-    if (hidden && !controlsEl.classList.contains("is-open") && bigScreen) {
-      controlsEl.classList.add("is-open");        // on a computer the first click just opens it
+    if (bigScreen) {                              // computer: the arrow pins the panel open on top of the classroom (or closes it)
+      pinned = !pinned;
+      controlsEl.classList.toggle("is-open", pinned);
+      toggleEl.classList.toggle("is-pinned", pinned);
+      toggleEl.setAttribute("aria-expanded", pinned ? "true" : "false");
       return;
     }
     hidden = !hidden;
@@ -1744,7 +1780,7 @@ loadLesson();
 
   // Computer: mouse near the bottom brings the controls up; moving away hides them again
   document.addEventListener("mousemove", function (event) {
-    if (!hidden) return;
+    if (!hidden || pinned) return;
     const typing = controlsEl.contains(document.activeElement) && document.activeElement.tagName === "INPUT";
     const sheetOpen = sheetEl && !sheetEl.hidden;
     if (event.clientY > window.innerHeight - 70) controlsEl.classList.add("is-open");
