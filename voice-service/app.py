@@ -59,8 +59,24 @@ def get_voice(kind):
         return _loaded[kind]
 
 
-# Load the male voice in the background at start-up so the first request is faster
-threading.Thread(target=lambda: get_voice("male"), daemon=True).start()
+_boot_time = time.time()
+_boot_note = {"status": "loading"}
+
+
+def _boot_load():
+    # Load the male voice in the background at start-up and write down how long it took (shows in the Render logs)
+    try:
+        t = time.time()
+        get_voice("male")
+        _boot_note.update(status="ready", load_seconds=round(time.time() - t, 1))
+        print("[boot] male voice ready in %.1fs" % (time.time() - t), flush=True)
+    except Exception as e:  # noqa: BLE001
+        _boot_note.update(status="failed", error=str(e))
+        print("[boot] voice failed: %s" % e, flush=True)
+
+
+print("[boot] starting, loading the voice in the background", flush=True)
+threading.Thread(target=_boot_load, daemon=True).start()
 
 
 @app.get("/")
@@ -72,7 +88,10 @@ def health():
 @app.get("/selftest")
 def selftest():
     """Open this address in a browser: it times one short sentence and shows what the server can do (no sound, no password)."""
-    out = {}
+    out = {"boot": _boot_note, "seconds_since_start": round(time.time() - _boot_time)}
+    if _boot_note["status"] != "ready":
+        out["message"] = "Still loading the voice. Refresh this page in a minute."
+        return jsonify(out)
     try:
         t = time.time()
         voice = get_voice("male")
