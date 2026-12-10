@@ -9,8 +9,30 @@ import os
 import threading
 import wave
 
+import resource
+import time
+
+import onnxruntime as ort
 from flask import Flask, Response, jsonify, request
-from piper import PiperVoice
+
+# A free Render server has a tiny slice of one CPU. By default the voice engine starts several busy-waiting threads,
+# which fight over that slice and make it very slow. One quiet thread is much faster on a small server.
+_orig_session = ort.InferenceSession
+
+
+def _small_session(path, sess_options=None, *args, **kwargs):
+    so = sess_options or ort.SessionOptions()
+    so.intra_op_num_threads = 1
+    so.inter_op_num_threads = 1
+    try:
+        so.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    except Exception:  # noqa: BLE001
+        pass
+    return _orig_session(path, sess_options=so, *args, **kwargs)
+
+
+ort.InferenceSession = _small_session
+from piper import PiperVoice  # noqa: E402  (must come after the line above)
 
 app = Flask(__name__)
 
@@ -47,6 +69,34 @@ def health():
     return jsonify(ok=True, loaded=sorted(_loaded.keys()))
 
 
+@app.get("/selftest")
+def selftest():
+    """Open this address in a browser: it times one short sentence and shows what the server can do (no sound, no password)."""
+    out = {}
+    try:
+        t = time.time()
+        voice = get_voice("male")
+        out["load_seconds"] = round(time.time() - t, 2)
+        t = time.time()
+        buf = io.BytesIO()
+        with _speak_lock:
+            with wave.open(buf, "wb") as w:
+                voice.synthesize_wav("Polymorphism means one interface, many forms.", w)
+        out["synth_seconds"] = round(time.time() - t, 2)
+        buf.seek(0)
+        with wave.open(buf) as w:
+            out["audio_seconds"] = round(w.getnframes() / w.getframerate(), 2)
+    except Exception as e:  # noqa: BLE001
+        out["error"] = str(e)
+    out["memory_mb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
+    out["cpu_count"] = os.cpu_count()
+    try:
+        out["cpu_quota"] = open("/sys/fs/cgroup/cpu.max").read().strip()
+    except Exception:  # noqa: BLE001
+        out["cpu_quota"] = "unknown"
+    return jsonify(out)
+
+
 @app.post("/speak")
 def speak():
     if SECRET and request.headers.get("X-Voice-Key", "") != SECRET:
@@ -59,9 +109,12 @@ def speak():
     try:
         voice = get_voice(kind)
         buf = io.BytesIO()
+        started = time.time()
         with _speak_lock:
             with wave.open(buf, "wb") as w:
                 voice.synthesize_wav(text, w)
+        print("[speak] %d chars in %.1fs" % (len(text), time.time() - started), flush=True)
     except Exception as e:  # noqa: BLE001
+        print("[speak] failed: %s" % e, flush=True)
         return jsonify(error="could not make speech: %s" % e), 500
     return Response(buf.getvalue(), mimetype="audio/wav")
