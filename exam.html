@@ -10,16 +10,39 @@
   <link rel="stylesheet" href="exam.css">
   <script src="theme.js"></script>
 </head>
-<body>
+<body data-nav="exam">
 
-  <!-- 1. SETUP: choose the kind of exam -->
+  <!-- 1. SETUP: pick a course, then the kind of exam -->
   <main class="ex-setup" id="setupView">
-    <a class="ex-back" id="backLink" href="outline.html">&larr; Back to contents</a>
-    <h1 id="examTitle">Exam practice</h1>
-    <p class="ex-sub" id="setupInfo">Practise in the same format as the real e-exam: a timer, a question grid, 5 questions on a page.</p>
-    <div class="ex-modes" id="modes"></div>
-    <p class="ex-note" id="setupNote"></p>
-    <button class="ex-btn ex-primary" id="startBtn" type="button">Start exam</button>
+    <h1>Exam</h1>
+    <p class="ex-sub">Practise like the real e-exam: a timer, a question grid, 5 questions on a page.</p>
+
+    <section id="courseStep">
+      <h2>1. Choose your course</h2>
+      <div class="ex-courses" id="courseList"></div>
+      <div class="ex-empty" id="noCourse" hidden>
+        <strong>No course yet</strong>
+        <span>Upload your course material first. Noveda reads it, then builds exams from it.</span>
+        <a class="ex-btn ex-primary" href="generate.html">Upload course material</a>
+      </div>
+    </section>
+
+    <section id="modeStep" hidden>
+      <h2>2. Choose the exam</h2>
+      <div class="ex-modes">
+        <div class="ex-mode is-on" id="modeE" data-mode="e">
+          <button class="ex-mode-main" type="button"><strong>E-exam</strong><span id="eText"></span></button>
+          <div class="ex-units" role="group" aria-label="Course units">
+            <button type="button" data-unit="two" class="is-on">2-unit</button>
+            <button type="button" data-unit="three">3-unit</button>
+          </div>
+        </div>
+        <div class="ex-mode" id="modeT" data-mode="tma"><button class="ex-mode-main" type="button"><strong>TMA practice</strong><span>10 fill-in-the-gap questions, no timer</span></button></div>
+        <div class="ex-mode" id="modeM" data-mode="quick"><button class="ex-mode-main" type="button"><strong>Mock</strong><span>20 mixed questions, 20 minutes</span></button></div>
+      </div>
+      <p class="ex-note" id="setupNote"></p>
+      <button class="ex-btn ex-primary" id="startBtn" type="button">Start exam</button>
+    </section>
   </main>
 
   <!-- 2. THE EXAM -->
@@ -27,6 +50,7 @@
     <header class="ex-top">
       <div class="ex-timer" id="timerBox"><span class="ex-timer-label">Time left</span><strong id="timer">--:--</strong></div>
       <div class="ex-course" id="courseName"></div>
+      <button class="ex-btn ex-exit" id="exitBtn" type="button">Exit</button>
       <button class="ex-btn ex-grid-open" id="gridOpen" type="button">Questions <span id="progressText">0/0</span></button>
     </header>
 
@@ -34,6 +58,7 @@
       <aside class="ex-left">
         <div class="ex-timer big"><span class="ex-timer-label">Time left</span><strong id="timerBig">--:--</strong></div>
         <p class="ex-left-note" id="leftNote"></p>
+        <button class="ex-btn ex-exit" id="exitBtn2" type="button">Exit exam</button>
       </aside>
 
       <main class="ex-main">
@@ -75,6 +100,17 @@
       <a class="ex-btn" id="homeLink" href="outline.html">Back to contents</a>
     </div>
   </main>
+
+  <div class="ex-modal" id="exitModal" hidden>
+    <div class="ex-modal-card">
+      <h2>Leave the exam?</h2>
+      <p>Your answers will be lost and the timer stops.</p>
+      <div class="ex-actions">
+        <button class="ex-btn" id="exitNo" type="button">Stay in the exam</button>
+        <button class="ex-btn ex-primary" id="exitYes" type="button">Yes, exit</button>
+      </div>
+    </div>
+  </div>
 
   <div class="ex-modal" id="confirm" hidden>
     <div class="ex-modal-card">

@@ -2,7 +2,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--page); color: var(--ink); }
 [hidden] { display: none !important; }
-.ex-setup { max-width: 720px; margin: 0 auto; padding: 18px 16px 60px; display: flex; flex-direction: column; gap: 14px; }
+.ex-setup { max-width: 720px; margin: 0 auto; padding: 18px 16px 110px; display: flex; flex-direction: column; gap: 14px; }
 .ex-setup h1 { margin: 0; font-size: 1.5rem; }
 .ex-setup h2 { margin: 10px 0 0; font-size: 1.05rem; }
 .ex-back { color: var(--accent); text-decoration: none; font-size: 0.9rem; }
@@ -96,3 +96,24 @@ body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: va
   .ex-grid { grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 5px; }
   .ex-cell { min-height: 34px; font-size: 0.8rem; }
 }
+
+/* picker + exam cards */
+#courseStep, #modeStep { display: flex; flex-direction: column; gap: 10px; }
+.ex-courses { display: grid; gap: 10px; }
+.ex-course-card { text-align: left; font: inherit; padding: 14px; border: 2px solid var(--line); background: var(--card); color: var(--ink); border-radius: 16px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.ex-course-card span { color: var(--muted); font-size: 0.85rem; }
+.ex-course-card.is-on { border-color: var(--accent); background: var(--card2); }
+.ex-empty { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 2px dashed var(--line); border-radius: 16px; background: var(--card); }
+.ex-empty span { color: var(--muted); line-height: 1.4; }
+.ex-mode { flex-direction: row; align-items: center; gap: 10px; padding: 0; overflow: hidden; }
+.ex-mode-main { flex: 1; text-align: left; font: inherit; color: inherit; background: none; border: 0; padding: 14px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ex-mode-main strong { font-size: 1.05rem; }
+.ex-mode-main span { color: var(--muted); font-size: 0.88rem; }
+.ex-units { display: flex; flex-direction: column; border-left: 1px solid var(--line); align-self: stretch; }
+.ex-units button { flex: 1; font: inherit; font-size: 0.8rem; font-weight: 600; padding: 0 14px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.ex-units button + button { border-top: 1px solid var(--line); }
+.ex-units button.is-on { background: var(--accent); color: #fff; }
+.ex-exit { padding: 8px 12px; min-height: 40px; font-size: 0.85rem; }
+.ex-left .ex-exit { width: 100%; }
+body.in-exam .shell-top, body.in-exam .shell-nav { display: none; }
+body.in-exam { padding-bottom: 0; }

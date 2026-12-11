@@ -508,26 +508,48 @@ function autoMath(text) {
    forgets (the board then sat on the final answer from the start). So we work it out from the position of this
    segment inside the run of segments that share the same working, and only trust the AI's numbers when they
    really do go up. */
-function workingLastLine(segment, board) {
-  const items = board.items || [];
-  if (!items.length) return -1;
+function workingPlan(segment, board) {
+  const own = board.items || [];
+  if (!own.length) return { items: [], last: -1 };
   const segments = (lesson && lesson.segments) || [];
   let at = segments.indexOf(segment);
   if (at < 0) at = typeof current === "number" ? current : 0;
-  const same = function (s) {
-    return s && s.board && s.board.type === "working" && s.board.heading === board.heading && (s.board.items || []).length === items.length;
-  };
+  const key = function (b) { return String((b && b.heading) || "").toLowerCase().replace(/[^a-z0-9]/g, ""); };
+  const same = function (s) { return s && s.board && s.board.type === "working" && key(s.board) === key(board); };
   let first = at, last = at;
   while (first > 0 && same(segments[first - 1])) first--;
   while (last < segments.length - 1 && same(segments[last + 1])) last++;
   const run = last - first + 1, k = at - first;
-  const marks = [];
-  for (let i = first; i <= last; i++) marks.push(segments[i].board.highlight);
-  const aiGood = marks.every(function (m, i) { return Number.isInteger(m) && m >= 0 && m < items.length && (i === 0 || m >= marks[i - 1]); }) && new Set(marks).size > 1;
-  if (aiGood) return board.highlight;
-  if (run <= 1) return items.length - 1;                                   // a single segment: show everything
-  if (run >= items.length) return Math.min(k, items.length - 1);          // one new line for each segment
-  return Math.round((k * (items.length - 1)) / (run - 1));                // fewer segments than lines: spread them evenly
+  const listOf = function (i) { return (segments[i].board.items || []).map(String); };
+  const mathOf = function (x) { return String(x).split("|||")[0].replace(/\s+/g, "").replace(/^\$+|\$+$/g, ""); };
+
+  // 1) The AI repeated the SAME full list in every segment: reveal it one line per segment.
+  let identical = true;
+  for (let i = first; i <= last && identical; i++) if (listOf(i).join("\n") !== own.map(String).join("\n")) identical = false;
+  if (identical) {
+    let line;
+    const marks = [];
+    for (let i = first; i <= last; i++) marks.push(segments[i].board.highlight);
+    const aiGood = marks.every(function (m, i) { return Number.isInteger(m) && m >= 0 && m < own.length && (i === 0 || m >= marks[i - 1]); }) && new Set(marks).size > 1;
+    if (aiGood) line = board.highlight;
+    else if (run <= 1) line = own.length - 1;
+    else if (run >= own.length) line = Math.min(k, own.length - 1);
+    else line = Math.round((k * (own.length - 1)) / (run - 1));
+    return { items: own, last: line };
+  }
+
+  // 2) Each segment came with its own lines (only the new ones, or a growing list): keep EVERY line written so far,
+  //    so the student can scroll back to the beginning of the solution.
+  const all = [], seen = {};
+  let lastOfNow = -1;
+  for (let i = first; i <= at; i++) {
+    listOf(i).forEach(function (item) {
+      const m = mathOf(item);
+      if (!seen.hasOwnProperty(m)) { seen[m] = all.length; all.push(item); }
+      if (i === at) lastOfNow = Math.max(lastOfNow, seen[m]);
+    });
+  }
+  return { items: all, last: lastOfNow < 0 ? all.length - 1 : lastOfNow };
 }
 
 function renderBoard(segment) {
@@ -596,14 +618,16 @@ function renderBoard(segment) {
     // A real whiteboard solution: one equation per line, written in order as the lecturer explains it.
     // Lines start at the top and fill DOWN. Only when the board is full do the older lines slide up and fade.
     const wrap = makeEl("div", "board-working");
-    const lastShown = workingLastLine(segment, board);
-    board.items.forEach(function (item, index) {
+    const plan = workingPlan(segment, board);
+    const lastShown = plan.last;
+    const stepsAll = plan.items;
+    stepsAll.forEach(function (item, index) {
       if (index > lastShown) return;
       const bits = String(item).split("|||");
       const math = bits[0].trim().replace(/^\$+|\$+$/g, "");
       const note = (bits[1] || "").trim();
       const isNow = index === lastShown;
-      const isFinal = isNow && index === board.items.length - 1 && board.items.length > 1;
+      const isFinal = isNow && index === stepsAll.length - 1 && stepsAll.length > 1 && (!lesson || !lesson.segments || !lesson.segments[lesson.segments.indexOf(segment) + 1] || !lesson.segments[lesson.segments.indexOf(segment) + 1].board || lesson.segments[lesson.segments.indexOf(segment) + 1].board.type !== "working");
       const row = makeEl("div", "w-row" + (isNow ? " now" : "") + (isFinal ? " final" : ""));
       row.append(makeEl("div", "w-math", "$\\displaystyle " + math + "$"));
       if (note) row.append(makeEl("span", "w-note", note));

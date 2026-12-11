@@ -10,22 +10,25 @@
 
 const PER_PAGE = 5;
 const MODES = {
-  two:   { name: "2-unit course", total: 70,  minutes: 60, text: "70 questions, 1 hour (like most 2-unit exams)" },
-  three: { name: "3-unit course", total: 100, minutes: 90, text: "100 questions, 1 hour 30 minutes" },
-  tma:   { name: "TMA practice",  total: 10,  minutes: 0,  text: "10 questions, no timer" },
-  quick: { name: "Quick mock",    total: 20,  minutes: 20, text: "20 questions, 20 minutes" }
+  two:   { name: "E-exam (2-unit)", total: 70,  minutes: 60, mix: [45, 40, 15] },
+  three: { name: "E-exam (3-unit)", total: 100, minutes: 90, mix: [45, 40, 15] },
+  tma:   { name: "TMA practice",    total: 10,  minutes: 0,  mix: [100, 0, 0] },
+  quick: { name: "Mock",            total: 20,  minutes: 20, mix: [45, 40, 15] }
 };
 
 const $ = function (id) { return document.getElementById(id); };
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; }
 
-let setup = null;
-try { setup = JSON.parse(sessionStorage.getItem("bigQuiz") || "null"); } catch (e) { setup = null; }
+let setup = null;                                // {docId,title,topics,prefs} of the chosen course
+let scoped = null;
+try { scoped = JSON.parse(sessionStorage.getItem("bigQuiz") || "null"); } catch (e) { scoped = null; }
+const wantScope = /[?&]scope=1/.test(location.search);
 
-let mode = "two";
-let fillQs = [], mcqQs = [];                    // loaded questions, in order
-let fillTarget = 0, mcqTarget = 0;              // how many we plan
-let fillDone = false, mcqDone = false;          // that stream has stopped
+let mode = "two", unit = "two", pick = "e";
+const S = { fill: [], mcq: [], tf: [] };            // loaded questions per kind
+const T = { fill: 0, mcq: 0, tf: 0 };               // how many we plan per kind
+const D = { fill: false, mcq: false, tf: false };   // that stream has stopped
+let slots = [];                                     // shuffled order of kinds
 let runId = 0, pageNo = 0, secondsLeft = 0, timerId = null, started = 0, finished = false;
 
 /* ---------- marking (same rules as the Exam Cards) ---------- */
@@ -53,10 +56,20 @@ function fillCorrect(typed, answer) {
 }
 
 /* ---------- the list of questions ---------- */
-function fillLen() { return fillDone ? fillQs.length : fillTarget; }
-function mcqLen() { return mcqDone ? mcqQs.length : mcqTarget; }
-function totalCount() { return fillLen() + mcqLen(); }
-function questionAt(i) { const f = fillLen(); return i < f ? fillQs[i] || null : mcqQs[i - f] || null; }
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); const t = a[i]; a[i] = a[k]; a[k] = t; } return a; }
+// slots of a stream that stopped short are dropped, so the exam never has holes
+function effSlots() {
+  const seen = { fill: 0, mcq: 0, tf: 0 };
+  return slots.filter(function (k) { seen[k]++; return !D[k] || seen[k] <= S[k].length; });
+}
+let eff = [];
+function recalc() { eff = effSlots(); }
+function totalCount() { return eff.length; }
+function questionAt(i) {
+  const k = eff[i]; if (!k) return null;
+  let idx = 0; for (let n = 0; n < i; n++) if (eff[n] === k) idx++;
+  return S[k][idx] || null;
+}
 function isAnswered(q) { return !!q && (q.kind === "fill" ? normSpaces(q.typed) !== "" : q.chosen !== undefined); }
 function answeredCount() { let n = 0; for (let i = 0; i < totalCount(); i++) if (isAnswered(questionAt(i))) n++; return n; }
 function pageCount() { return Math.max(1, Math.ceil(totalCount() / PER_PAGE)); }
@@ -64,30 +77,107 @@ function pageCount() { return Math.max(1, Math.ceil(totalCount() / PER_PAGE)); }
 /* ---------- setup screen ---------- */
 function show(view) {
   ["setupView", "examView", "reviewView", "resultView"].forEach(function (id) { $(id).hidden = id !== view; });
+  document.body.classList.toggle("in-exam", view === "examView" || view === "reviewView");
   window.scrollTo(0, 0);
 }
 
-if (!setup || !setup.docId || !setup.topics || !setup.topics.length) {
-  $("examTitle").textContent = "No course chosen";
-  $("setupInfo").textContent = "Go to the contents and tap Quiz on a module, a unit or the whole course, then choose Exam practice.";
-  $("startBtn").hidden = true;
-} else {
-  $("examTitle").textContent = "Exam practice: " + setup.title;
-  $("backLink").href = "outline.html?doc=" + encodeURIComponent(setup.docId);
-  $("homeLink").href = "outline.html?doc=" + encodeURIComponent(setup.docId);
-  Object.keys(MODES).forEach(function (key) {
-    const b = el("button", "ex-mode" + (key === mode ? " is-on" : ""));
-    b.type = "button";
-    b.append(el("strong", "", MODES[key].name), el("span", "", MODES[key].text));
-    b.addEventListener("click", function () {
-      mode = key;
-      document.querySelectorAll(".ex-mode").forEach(function (x) { x.classList.remove("is-on"); });
-      b.classList.add("is-on");
-    });
-    $("modes").append(b);
-  });
-  $("startBtn").addEventListener("click", startExam);
+function leafRefs(node) {
+  if (!node.children || !node.children.length) {
+    const refs = [];
+    for (let part = 0; part < (node.parts || 1); part++) refs.push({ sectionId: node.id, part: part, title: node.title });
+    return refs;
+  }
+  let all = [];
+  node.children.forEach(function (c) { all = all.concat(leafRefs(c)); });
+  return all;
 }
+
+async function loadCourses() {
+  let docs = [];
+  try {
+    let ok = false;
+    if (typeof getSession === "function" && getSession()) {
+      const r = await apiFetch("/api/mydocs");
+      if (r.ok) { docs = (await r.json()).docs || []; ok = true; }
+    }
+    if (!ok) {
+      const all = await apiFetch("/api/docs");
+      if (all.ok) docs = (await all.json()).docs || [];
+      else {
+        const ids = getMyDocIds();
+        if (ids.length) {
+          const r = await apiFetch("/api/docs/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: ids }) });
+          if (r.ok) docs = (await r.json()).docs || [];
+        }
+      }
+    }
+  } catch (e) { console.error(e); }
+  return docs;
+}
+
+function selectCourse(card, doc) {
+  document.querySelectorAll(".ex-course-card").forEach(function (x) { x.classList.remove("is-on"); });
+  card.classList.add("is-on");
+  $("modeStep").hidden = false;
+  $("startBtn").disabled = true;
+  $("setupNote").textContent = "Getting your course ready...";
+  const id = doc.docId;
+  const finish = function (title, topics) {
+    if (!topics.length) { $("setupNote").textContent = "This course has no topics yet."; return; }
+    const prefs = (scoped && scoped.docId === id && scoped.prefs) || {};
+    setup = { docId: id, title: title, topics: topics, prefs: prefs };
+    $("setupNote").textContent = "";
+    $("startBtn").disabled = false;
+    $("homeLink").href = "outline.html?doc=" + encodeURIComponent(id);
+    try { localStorage.setItem("lastDocId", id); } catch (e) { /* fine */ }
+  };
+  if (wantScope && scoped && scoped.docId === id && scoped.topics && scoped.topics.length) { finish(scoped.title, scoped.topics); return; }
+  apiFetch("/api/doc/" + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (d) {
+    let topics = [];
+    (d.outline || []).forEach(function (n) { topics = topics.concat(leafRefs(n)); });
+    finish(d.courseTitle || d.name || doc.courseTitle || doc.name, topics);
+  }).catch(function () { $("setupNote").textContent = "Could not open this course. Try again."; });
+}
+
+async function initSetup() {
+  let docs = await loadCourses();
+  if (wantScope && scoped && scoped.docId) {
+    const own = docs.find(function (d) { return d.docId === scoped.docId; });
+    docs = [own || { docId: scoped.docId, courseTitle: scoped.title, name: scoped.title }];
+  }
+  const list = $("courseList");
+  if (!docs.length) { $("noCourse").hidden = false; return; }
+  docs.forEach(function (doc) {
+    const c = el("button", "ex-course-card");
+    c.type = "button";
+    const name = (wantScope && scoped && scoped.docId === doc.docId) ? scoped.title : (doc.courseTitle || doc.name);
+    c.append(el("strong", "", name), el("span", "", doc.pages ? doc.pages + " page" + (doc.pages === 1 ? "" : "s") : "Ready"));
+    c.addEventListener("click", function () { selectCourse(c, doc); });
+    list.append(c);
+  });
+  let last = ""; try { last = localStorage.getItem("lastDocId") || ""; } catch (e) { /* fine */ }
+  const first = docs.length === 1 ? 0 : Math.max(0, docs.findIndex(function (d) { return d.docId === last; }));
+  if (docs.length === 1 || (wantScope && scoped)) list.children[first].click();
+}
+
+function refreshModeCards() {
+  document.querySelectorAll(".ex-mode").forEach(function (m) { m.classList.toggle("is-on", m.dataset.mode === pick); });
+  $("eText").textContent = unit === "two" ? "70 questions, 1 hour (2-unit course)" : "100 questions, 1 hour 30 minutes (3-unit course)";
+  mode = pick === "e" ? unit : pick;
+}
+document.querySelectorAll(".ex-mode-main").forEach(function (b) {
+  b.addEventListener("click", function () { pick = b.parentElement.dataset.mode; refreshModeCards(); });
+});
+document.querySelectorAll(".ex-units button").forEach(function (b) {
+  b.addEventListener("click", function () {
+    unit = b.dataset.unit; pick = "e";
+    document.querySelectorAll(".ex-units button").forEach(function (x) { x.classList.toggle("is-on", x === b); });
+    refreshModeCards();
+  });
+});
+$("startBtn").addEventListener("click", startExam);
+refreshModeCards();
+initSetup();
 
 /* ---------- getting the questions ---------- */
 function slice(list, part, parts) {
@@ -96,43 +186,63 @@ function slice(list, part, parts) {
   return out.length ? out : [list[part % list.length]];
 }
 
-async function loadFill(run) {
-  let round = 0, empty = 0;
-  const seen = {};
-  const maxRounds = Math.ceil(fillTarget / 6) + 6;
-  while (fillQs.length < fillTarget && round < maxRounds && run === runId) {
+function swapAnswer(sentence, answer, other) {
+  const i = sentence.toLowerCase().indexOf(String(answer).toLowerCase());
+  if (i < 0) return null;
+  return sentence.slice(0, i) + other + sentence.slice(i + String(answer).length);
+}
+
+// Cards give fill-in questions AND true/false statements (a statement is the full sentence, true,
+// or the same sentence with the answer swapped for another answer, false)
+async function loadCards(run) {
+  const target = T.fill + T.tf;
+  let round = 0, empty = 0, got = 0, idx = 0;
+  const seen = {}, answers = [];
+  const maxRounds = Math.ceil(target / 6) + 6;
+  while ((S.fill.length < T.fill || S.tf.length < T.tf) && round < maxRounds && run === runId) {
     try {
       const data = await postJson("/api/cards", {
         docId: setup.docId, title: setup.title, sections: setup.topics, round: round,
-        avoid: fillQs.slice(-40).map(function (c) { return c.sentence; }), count: 10
+        avoid: S.fill.slice(-30).map(function (c) { return c.sentence || c.text; }), count: 10
       });
       if (run !== runId) return;
       let added = 0;
       (data.cards || []).forEach(function (c) {
         const key = String(c.answer).toLowerCase();
-        if (fillQs.length >= fillTarget || seen[key]) return;
+        if (seen[key]) return;
         seen[key] = true;
-        fillQs.push({ kind: "fill", text: c.blank.replace("_____", "__________"), answer: c.answer, topic: c.topic || "General", typed: "" });
-        added++;
+        const wantTf = S.tf.length < T.tf && (idx % 4 === 3 || S.fill.length >= T.fill);
+        const wantFill = S.fill.length < T.fill;
+        idx++;
+        if (wantTf) {
+          const others = answers.filter(function (a) { return a.toLowerCase() !== key; });
+          const falsy = S.tf.length % 2 === 1 && others.length;
+          const swapped = falsy ? swapAnswer(c.sentence, c.answer, others[Math.floor(Math.random() * others.length)]) : null;
+          S.tf.push({ kind: "tf", text: "True or false: " + (swapped || c.sentence), options: ["True", "False"], correct: swapped ? 1 : 0,
+            explanation: swapped ? "Correct statement: " + c.sentence : "", topic: c.topic || "General" });
+          added++;
+        } else if (wantFill) {
+          S.fill.push({ kind: "fill", text: c.blank.replace("_____", "__________"), answer: c.answer, sentence: c.sentence, topic: c.topic || "General", typed: "" });
+          added++;
+        }
+        answers.push(String(c.answer));
       });
       empty = added ? 0 : empty + 1;
-    } catch (error) {
-      console.error(error);
-      empty++;
-    }
+    } catch (error) { console.error(error); empty++; }
     round++;
     if (empty >= 3) break;
-    refresh();
+    recalc(); refresh();
   }
-  fillDone = true;
+  D.fill = true; D.tf = true;
+  recalc();
   if (run === runId) refresh();
 }
 
 async function loadMcq(run) {
-  const batches = Math.ceil(mcqTarget / 10);
+  const batches = Math.ceil(T.mcq / 10);
   let failed = 0;
   for (let b = 0; b < batches && run === runId; b++) {
-    const want = Math.min(10, mcqTarget - mcqQs.length);
+    const want = Math.min(10, T.mcq - S.mcq.length);
     if (want <= 0) break;
     try {
       const prefs = setup.prefs || {};
@@ -140,50 +250,60 @@ async function loadMcq(run) {
         lessonTitle: setup.title, docId: setup.docId,
         sections: slice(setup.topics, b, batches).map(function (r) { return { sectionId: r.sectionId, part: r.part }; }),
         count: want, round: Math.floor(b / Math.max(1, setup.topics.length)),
-        avoid: mcqQs.slice(-50).map(function (q) { return q.text; }),
+        avoid: S.mcq.slice(-50).map(function (q) { return q.text; }),
         level: prefs.level, difficulty: prefs.difficulty, approach: "exam", wholeUnit: false
       });
       if (run !== runId) return;
       data.questions.slice(0, want).forEach(function (q) {
-        mcqQs.push({ kind: "mcq", text: q.question, options: q.options, correct: q.correctIndex, explanation: q.explanation || "", topic: q.topic || "General" });
+        S.mcq.push({ kind: "mcq", text: q.question, options: q.options, correct: q.correctIndex, explanation: q.explanation || "", topic: q.topic || "General" });
       });
       failed = 0;
     } catch (error) {
       console.error(error);
       if (++failed >= 2) break;
-      b--;                                           // one retry of the same batch
+      b--;
     }
-    refresh();
+    recalc(); refresh();
   }
-  mcqDone = true;
+  D.mcq = true;
+  recalc();
   if (run === runId) refresh();
 }
 
 /* ---------- start ---------- */
 async function startExam() {
+  if (!setup) return;
   runId++;
   const run = runId;
   const m = MODES[mode];
-  fillTarget = Math.ceil(m.total / 2); mcqTarget = m.total - fillTarget;
-  fillQs = []; mcqQs = []; fillDone = false; mcqDone = false; pageNo = 0; finished = false;
+  const mix = m.mix;
+  T.fill = Math.round(m.total * mix[0] / 100); T.mcq = Math.round(m.total * mix[1] / 100); T.tf = m.total - T.fill - T.mcq;
+  S.fill = []; S.mcq = []; S.tf = [];
+  D.fill = D.mcq = D.tf = false;
+  if (!T.mcq) D.mcq = true;
+  if (!T.tf && !T.mcq) D.tf = true;
+  slots = shuffle([].concat(Array(T.fill).fill("fill"), Array(T.mcq).fill("mcq"), Array(T.tf).fill("tf")));
+  pageNo = 0; finished = false; recalc();
   $("startBtn").disabled = true;
   const stop = startWaitTimer(function (msg) { $("setupNote").textContent = msg; }, "Preparing your exam");
-  loadFill(run); loadMcq(run);
-  // open as soon as the first few questions are ready
+  loadCards(run); if (T.mcq) loadMcq(run);
+  // open as soon as the first page of questions is ready
   const t0 = Date.now();
-  while (run === runId && fillQs.length < Math.min(5, fillTarget) && mcqQs.length < Math.min(5, mcqTarget) && !(fillDone && mcqDone) && Date.now() - t0 < 150000) {
+  const firstReady = function () { for (let i = 0; i < Math.min(PER_PAGE, totalCount()); i++) if (!questionAt(i)) return false; return totalCount() > 0; };
+  while (run === runId && !firstReady() && !(D.fill && D.mcq && D.tf) && Date.now() - t0 < 150000) {
     await new Promise(function (r) { setTimeout(r, 400); });
   }
   stop();
   $("startBtn").disabled = false;
   if (run !== runId) return;
-  if (!fillQs.length && !mcqQs.length) {
+  recalc();
+  if (!totalCount()) {
     $("setupNote").textContent = "Could not prepare the exam. Wait a moment and try again.";
     return;
   }
   $("setupNote").textContent = "";
   $("courseName").textContent = setup.title;
-  $("leftNote").textContent = m.name + ". Answer in the boxes. Tap a number in the grid to jump to a question.";
+  $("leftNote").textContent = m.name + ". Answer in the boxes or pick an option. Tap a number in the grid to jump to a question.";
   started = Date.now();
   secondsLeft = m.minutes * 60;
   $("timerBox").hidden = !m.minutes; document.querySelector(".ex-timer.big").hidden = !m.minutes;
@@ -234,7 +354,8 @@ function drawQuestions() {
       q.options.forEach(function (text, k) {
         const b = el("button", "ex-opt" + (q.chosen === k ? " is-on" : ""));
         b.type = "button";
-        b.append(el("b", "", "ABCD"[k] + "."), el("span", "", text));
+        if (q.kind === "mcq") b.append(el("b", "", "ABCD"[k] + "."));
+        b.append(el("span", "", text));
         b.addEventListener("click", function () {
           q.chosen = k;
           opts.querySelectorAll(".ex-opt").forEach(function (x, j) { x.classList.toggle("is-on", j === k); });
@@ -373,4 +494,8 @@ function submit(timeUp) {
   show("resultView");
 }
 
-$("againBtn").addEventListener("click", function () { runId++; finished = false; clearInterval(timerId); show("setupView"); });
+function leaveExam() { runId++; finished = true; clearInterval(timerId); $("exitModal").hidden = true; $("confirm").hidden = true; $("startBtn").disabled = !setup; show("setupView"); }
+["exitBtn", "exitBtn2"].forEach(function (id) { $(id).addEventListener("click", function () { $("exitModal").hidden = false; }); });
+$("exitNo").addEventListener("click", function () { $("exitModal").hidden = true; });
+$("exitYes").addEventListener("click", leaveExam);
+$("againBtn").addEventListener("click", leaveExam);

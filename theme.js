@@ -15,6 +15,7 @@
     home:    '<path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     courses: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/><path d="M9 7h6"/>',
     class:   '<path d="m2 9 10-5 10 5-10 5z"/><path d="M6 11.5V16c0 1.5 3 3 6 3s6-1.5 6-3v-4.5"/>',
+    exam:    '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/>',
     quiz:    '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="m9 9 1.5 1.5L13 8"/><path d="M9 15h6"/>',
     sun:     '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     moon:    '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'
@@ -109,7 +110,7 @@
       { key: "home",    label: "Home",      icon: "home",    href: "generate.html" },
       { key: "courses", label: "Courses",   icon: "courses", href: doc ? "outline.html?doc=" + encodeURIComponent(doc) : "generate.html#savedCard" },
       { key: "class",   label: "Classroom", icon: "class",   href: hasLesson() ? "classroom.html" : (doc ? "outline.html?doc=" + encodeURIComponent(doc) : "generate.html") },
-      { key: "quizzes", label: "Quizzes",   icon: "quiz",    href: doc ? "outline.html?doc=" + encodeURIComponent(doc) : "generate.html" }
+      { key: "exam",    label: "Exam",      icon: "exam",    href: "exam.html" }
     ];
     var nav = document.createElement("nav");
     nav.className = "shell-nav"; nav.setAttribute("aria-label", "Main menu");
