@@ -1,0 +1,98 @@
+/* Exam practice (CBT). Uses theme.css colours. Phone first; three columns on big screens like the real e-exam. */
+* { box-sizing: border-box; }
+body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--page); color: var(--ink); }
+[hidden] { display: none !important; }
+.ex-setup { max-width: 720px; margin: 0 auto; padding: 18px 16px 60px; display: flex; flex-direction: column; gap: 14px; }
+.ex-setup h1 { margin: 0; font-size: 1.5rem; }
+.ex-setup h2 { margin: 10px 0 0; font-size: 1.05rem; }
+.ex-back { color: var(--accent); text-decoration: none; font-size: 0.9rem; }
+.ex-sub { margin: 0; color: var(--muted); line-height: 1.45; }
+.ex-note { margin: 0; min-height: 1.2em; color: var(--muted); font-size: 0.9rem; }
+.ex-modes { display: grid; gap: 10px; }
+.ex-mode { text-align: left; padding: 14px; border: 2px solid var(--line); background: var(--card); color: var(--ink); border-radius: 16px; font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.ex-mode strong { font-size: 1.05rem; }
+.ex-mode span { color: var(--muted); font-size: 0.88rem; }
+.ex-mode.is-on { border-color: var(--accent); background: var(--card2); }
+.ex-btn { font: inherit; font-weight: 600; padding: 12px 18px; min-height: 46px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+.ex-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.ex-primary { background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #fff; border: 0; }
+.ex-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.ex-actions .ex-btn { flex: 1 1 140px; }
+
+/* the exam */
+.ex-app { min-height: 100vh; display: flex; flex-direction: column; }
+.ex-top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--card); border-bottom: 1px solid var(--line); }
+.ex-timer { display: flex; flex-direction: column; line-height: 1.1; }
+.ex-timer-label { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+.ex-timer strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.ex-timer.low strong { color: var(--bad); }
+.ex-course { flex: 1; min-width: 0; text-align: center; font-weight: 600; font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.ex-grid-open { padding: 8px 12px; min-height: 40px; font-size: 0.85rem; }
+.ex-body { flex: 1; display: block; }
+.ex-left { display: none; }
+.ex-main { padding: 14px 14px 110px; max-width: 760px; margin: 0 auto; }
+.ex-q { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px; scroll-margin-top: 80px; }
+.ex-qnum { font-size: 0.75rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+.ex-qtext { font-size: 1.05rem; line-height: 1.5; margin: 0; }
+.ex-input { width: 100%; font: inherit; font-size: 1rem; padding: 12px; min-height: 46px; border: 2px solid var(--line); border-radius: 12px; background: var(--card2); color: var(--ink); }
+.ex-input:focus { outline: none; border-color: var(--accent); }
+.ex-opts { display: flex; flex-direction: column; gap: 8px; }
+.ex-opt { text-align: left; font: inherit; padding: 12px 14px; min-height: 48px; border: 2px solid var(--line); border-radius: 12px; background: var(--card2); color: var(--ink); cursor: pointer; display: flex; gap: 10px; align-items: flex-start; }
+.ex-opt b { color: var(--muted); min-width: 1.2em; }
+.ex-opt.is-on { border-color: var(--accent); background: var(--card); box-shadow: inset 0 0 0 1px var(--accent); }
+.ex-wait { color: var(--muted); font-style: italic; }
+.ex-pager { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; gap: 10px; padding: 10px 14px; background: var(--card); border-top: 1px solid var(--line); }
+.ex-pager .ex-btn { flex: 1; }
+.ex-pager .spacer { flex: 1; }
+
+/* the grid: a slide-up panel on phones, a fixed column on big screens */
+.ex-grid-panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--card); border-top: 1px solid var(--line); border-radius: 20px 20px 0 0; padding: 14px; max-height: 75vh; overflow: auto; box-shadow: 0 -10px 30px rgba(0,0,0,0.25); transform: translateY(105%); transition: transform 0.25s; display: flex; flex-direction: column; gap: 10px; }
+.ex-grid-panel.is-open { transform: none; }
+.ex-grid-head { display: flex; justify-content: space-between; align-items: center; }
+.ex-x { font-size: 1.6rem; line-height: 1; background: none; border: 0; color: var(--ink); cursor: pointer; padding: 4px 10px; }
+.ex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 6px; }
+.ex-cell { font: inherit; font-weight: 600; font-size: 0.85rem; min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--card2); color: var(--ink); cursor: pointer; }
+.ex-cell.answered { background: var(--good-bg); border-color: var(--good); color: var(--good); }
+.ex-cell.now { outline: 2px solid var(--accent); }
+.ex-cell.pending { opacity: 0.45; }
+.ex-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.78rem; color: var(--muted); }
+.ex-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.lg { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--line); background: var(--card2); display: inline-block; }
+.lg.answered { background: var(--good-bg); border-color: var(--good); }
+.lg.now { outline: 2px solid var(--accent); }
+.ex-link { background: none; border: 0; padding: 10px 0; font: inherit; font-weight: 700; color: var(--accent); text-align: center; cursor: pointer; text-decoration: underline; }
+
+/* result */
+.ex-row { display: flex; gap: 8px; font-size: 0.92rem; }
+.ex-row .name { flex: 1; }
+.ex-row .pct { font-weight: 700; }
+.ex-row.weak .pct { color: var(--bad); }
+.ex-miss { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; line-height: 1.45; }
+.ex-miss .yours { color: var(--bad); font-size: 0.9rem; }
+.ex-miss .right { color: var(--good); font-size: 0.9rem; font-weight: 600; }
+.ex-modal { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.ex-modal-card { background: var(--card); border-radius: 18px; padding: 20px; max-width: 420px; width: 100%; display: flex; flex-direction: column; gap: 12px; }
+.ex-modal-card h2 { margin: 0; }
+.ex-modal-card p { margin: 0; line-height: 1.45; color: var(--muted); }
+
+/* BIG SCREENS: timer on the left, questions in the middle, grid on the right (like the real exam) */
+@media (min-width: 900px) {
+  .ex-timer:not(.big) { display: none; }
+  .ex-grid-open { display: none; }
+  .ex-top { justify-content: center; }
+  .ex-course { text-align: left; font-size: 1rem; }
+  .ex-body { display: grid; grid-template-columns: 210px minmax(0, 1fr) 270px; gap: 20px; padding: 18px 22px; align-items: start; }
+  .ex-left { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 78px; }
+  .ex-timer.big { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
+  .ex-timer.big strong { font-size: 2rem; }
+  .ex-left-note { margin: 0; font-size: 0.85rem; color: var(--muted); line-height: 1.4; }
+  .ex-main { padding: 0 0 100px; max-width: none; margin: 0; }
+  .ex-grid-panel { position: sticky; top: 78px; transform: none; border: 1px solid var(--line); border-radius: 16px; max-height: calc(100vh - 100px); box-shadow: none; }
+  .ex-x { display: none; }
+  .ex-pager { left: 252px; right: 312px; border-radius: 14px 14px 0 0; border: 1px solid var(--line); border-bottom: 0; }
+}
+.ex-grid-open span { margin-left: 6px; }
+@media (min-width: 900px) {
+  .ex-grid { grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 5px; }
+  .ex-cell { min-height: 34px; font-size: 0.8rem; }
+}

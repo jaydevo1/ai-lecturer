@@ -1,4 +1,4 @@
-UPDATE (11 Dec): maths whiteboard + Next lesson button + sharper Exam Cards.
-Copy these over your project (same places): server/server.js, cards.js, player.js, classroom.css, classroom.html.
-Then git add . / commit / push. Wait for Render Live.
-NOTE: new lessons use the new board. Old saved lessons keep their old look until regenerated.
+UPDATE (11 Dec): CBT exam practice + board scroll-back + Next lesson button in the top bar on big screens.
+Copy ALL 8 files into the project main folder (same names; exam.html, exam.css, exam.js are NEW).
+Then git add . / commit / push.
+How to open the exam: Contents -> Quiz on a unit/module/course -> "Take it as a CBT exam".

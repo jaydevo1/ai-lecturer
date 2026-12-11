@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Exam practice | Noveda</title>
+  <link rel="icon" type="image/svg+xml" href="images/noveda-icon.svg">
+  <link rel="apple-touch-icon" href="images/noveda-180.png">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="exam.css">
+  <script src="theme.js"></script>
+</head>
+<body>
+
+  <!-- 1. SETUP: choose the kind of exam -->
+  <main class="ex-setup" id="setupView">
+    <a class="ex-back" id="backLink" href="outline.html">&larr; Back to contents</a>
+    <h1 id="examTitle">Exam practice</h1>
+    <p class="ex-sub" id="setupInfo">Practise in the same format as the real e-exam: a timer, a question grid, 5 questions on a page.</p>
+    <div class="ex-modes" id="modes"></div>
+    <p class="ex-note" id="setupNote"></p>
+    <button class="ex-btn ex-primary" id="startBtn" type="button">Start exam</button>
+  </main>
+
+  <!-- 2. THE EXAM -->
+  <div class="ex-app" id="examView" hidden>
+    <header class="ex-top">
+      <div class="ex-timer" id="timerBox"><span class="ex-timer-label">Time left</span><strong id="timer">--:--</strong></div>
+      <div class="ex-course" id="courseName"></div>
+      <button class="ex-btn ex-grid-open" id="gridOpen" type="button">Questions <span id="progressText">0/0</span></button>
+    </header>
+
+    <div class="ex-body">
+      <aside class="ex-left">
+        <div class="ex-timer big"><span class="ex-timer-label">Time left</span><strong id="timerBig">--:--</strong></div>
+        <p class="ex-left-note" id="leftNote"></p>
+      </aside>
+
+      <main class="ex-main">
+        <div id="questionList"></div>
+        <div class="ex-pager" id="pager"></div>
+      </main>
+
+      <aside class="ex-grid-panel" id="gridPanel">
+        <div class="ex-grid-head"><strong>Question grid</strong><button class="ex-x" id="gridClose" type="button" aria-label="Close">&times;</button></div>
+        <div class="ex-grid" id="grid"></div>
+        <div class="ex-legend"><span><i class="lg answered"></i>Answered</span><span><i class="lg"></i>Not answered</span><span><i class="lg now"></i>This page</span></div>
+        <button class="ex-link" id="finishLink" type="button">Finish and submit</button>
+      </aside>
+    </div>
+  </div>
+
+  <!-- 3. REVIEW BEFORE SUBMIT -->
+  <main class="ex-setup" id="reviewView" hidden>
+    <h1>Review your answers</h1>
+    <p class="ex-sub" id="reviewInfo"></p>
+    <div class="ex-grid" id="reviewGrid"></div>
+    <div class="ex-legend"><span><i class="lg answered"></i>Answered</span><span><i class="lg"></i>Not answered</span></div>
+    <div class="ex-actions">
+      <button class="ex-btn" id="backToExam" type="button">Go back to the questions</button>
+      <button class="ex-btn ex-primary" id="submitBtn" type="button">Submit</button>
+    </div>
+  </main>
+
+  <!-- 4. RESULT -->
+  <main class="ex-setup" id="resultView" hidden>
+    <h1 id="scoreBig"></h1>
+    <p class="ex-sub" id="scoreMsg"></p>
+    <h2>By topic</h2>
+    <div id="topicRows"></div>
+    <h2 id="missedHead">Questions to look at again</h2>
+    <div id="missedList"></div>
+    <div class="ex-actions">
+      <button class="ex-btn ex-primary" id="againBtn" type="button">Take another exam</button>
+      <a class="ex-btn" id="homeLink" href="outline.html">Back to contents</a>
+    </div>
+  </main>
+
+  <div class="ex-modal" id="confirm" hidden>
+    <div class="ex-modal-card">
+      <h2>Submit your exam?</h2>
+      <p id="confirmText"></p>
+      <div class="ex-actions">
+        <button class="ex-btn" id="confirmNo" type="button">No, go back</button>
+        <button class="ex-btn ex-primary" id="confirmYes" type="button">Yes, submit</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="track.js"></script>
+  <script src="common.js"></script>
+  <script src="exam.js"></script>
+</body>
+</html>

@@ -614,10 +614,19 @@ function renderBoard(segment) {
     const sameProblem = key === workingKey;
     const before = sameProblem ? workingScroll : 0;
     workingKey = key;
+    let touched = false;                                          // the student is reading back: leave the board alone
+    const stopAuto = function () { touched = true; };
+    wrap.addEventListener("wheel", stopAuto, { passive: true });
+    wrap.addEventListener("touchstart", stopAuto, { passive: true });
+    wrap.addEventListener("pointerdown", stopAuto, { passive: true });
+    wrap.addEventListener("scroll", function () {                   // fade only the lines that are hidden above
+      wrap.classList.toggle("is-full", wrap.scrollTop > 2);
+      if (touched) workingScroll = wrap.scrollTop;
+    }, { passive: true });
     const settle = function () {
+      if (touched) return;
       wrap.scrollTop = before;                                   // where the board was a moment ago
       const room = wrap.scrollHeight - wrap.clientHeight;
-      wrap.classList.toggle("is-full", room > 2);
       if (room > 2) {
         wrap.scrollTo({ top: wrap.scrollHeight, behavior: sameProblem ? "smooth" : "auto" });   // slide up only when full
         workingScroll = wrap.scrollHeight - wrap.clientHeight;
@@ -1464,6 +1473,21 @@ async function planNextLesson() {
   }
 }
 
+// Big screens: the top bar covers the corner of the classroom, so the button lives IN the bar beside Contents.
+function placeNextButton() {
+  const tools = document.querySelector(".topbar-tools");
+  const bar = window.matchMedia("(min-width: 800px)").matches;
+  if (bar && tools && nextLessonBtn.parentNode !== tools) {
+    tools.insertBefore(nextLessonBtn, tools.firstChild);
+    nextLessonBtn.classList.add("in-bar");
+  } else if (!bar && nextLessonBtn.classList.contains("in-bar")) {
+    const stage = document.querySelector(".stage");
+    if (stage) stage.append(nextLessonBtn);
+    nextLessonBtn.classList.remove("in-bar");
+  }
+}
+window.addEventListener("resize", function () { if (nextLessonBtn && !nextLessonBtn.hidden) placeNextButton(); });
+
 async function offerNextLesson(finished) {
   if (!nextLessonBtn || !lesson || !lesson.docId || !playlist) return;
   if (nextPlan === undefined) await planNextLesson();
@@ -1472,6 +1496,7 @@ async function offerNextLesson(finished) {
   nextLessonBtn.textContent = "Next: " + short;
   nextLessonBtn.title = "Next lesson: " + nextPlan.label;
   nextLessonBtn.classList.toggle("is-soft", !finished);       // faded while the lesson is still finishing, solid when it is done
+  placeNextButton();
   nextLessonBtn.hidden = false;
 }
 

@@ -24,3 +24,5 @@
 .bq-missed p { margin: 0 0 4px; }
 .bq-right { color: var(--good); font-size: 0.9rem; }
 select#sizeSelect { padding: 10px; min-height: 44px; font: inherit; }
+
+a#examBtn { text-decoration: none; text-align: center; display: block; margin-top: 8px; }

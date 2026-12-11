@@ -68,6 +68,7 @@ if (!setup || !setup.docId || !setup.topics || !setup.topics.length) {
   setupInfoEl.textContent = "Go back to the contents and tap Quiz on a module, a unit, or the whole course.";
   startBtn.hidden = true;
   sizeSelectEl.parentElement.hidden = true;
+  document.getElementById("examBtn").hidden = true;
 } else {
   quizTitleEl.textContent = setup.title;
   document.getElementById("backLink").href = "outline.html?doc=" + encodeURIComponent(setup.docId);
