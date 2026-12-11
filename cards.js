@@ -30,6 +30,11 @@ function markAnswer(typed, answer, strict) {
   const a = dropArticle(normSpaces(typed)), b = dropArticle(normSpaces(answer));
   if (a === b) return { ok: true, caseNote: false };
   if (!strict && a.toLowerCase() === b.toLowerCase()) return { ok: true, caseNote: true };
+  // formulas and numbers: ignore spaces, multiplication signs and superscripts ("F = k q1 q2 / r^2")
+  if (/[\d=+\/^\u00b2\u00b3]/.test(b)) {
+    const sq = function (t) { return t.toLowerCase().replace(/\u00b2/g, "2").replace(/\u00b3/g, "3").replace(/[\s*\u00d7\u00b7^]/g, ""); };
+    if (sq(a) === sq(b)) return { ok: true, caseNote: false };
+  }
   return { ok: false, caseNote: false };
 }
 

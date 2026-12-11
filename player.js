@@ -381,6 +381,13 @@ async function loadLesson() {
     showSegment(0, false);
     setReadyState();
 
+    // Coming from the "Next lesson" button: start straight away
+    if (lesson.autoStart) {
+      lesson.autoStart = false;
+      try { sessionStorage.setItem("currentLesson", JSON.stringify(lesson)); } catch (storageError) { /* fine */ }
+      setTimeout(function () { if (!isPlaying && typeof togglePlay === "function") togglePlay(); }, 700);
+    }
+
     if (!speechSupported) {
       statusEl.textContent = "This browser cannot speak. Use Chrome or Edge.";
     }
@@ -474,6 +481,29 @@ function liveReset(segment) {
   }
 }
 
+// If the AI forgot the dollar signs, wrap obvious maths (x^2, lim(x->1), a_1) so it is still drawn as maths
+function autoMath(text) {
+  const t = String(text || "");
+  if (t.indexOf("$") >= 0 || !/[\^_=]|->|\blim\b/.test(t)) return t;
+  const w = t.split(/\s+/);
+  const isTerm = function (x) { return /[\^_=*\/]|->|\d|[()]/.test(x) || /^[A-Za-z]$/.test(x) || /^[+\-<>]+$/.test(x); };
+  const isCore = function (x) { return /[\^_=]|->/.test(x) || /^(lim|sin|cos|tan|log|ln)\(/i.test(x); };
+  const out = [];
+  let i = 0;
+  while (i < w.length) {
+    if (!isCore(w[i])) { out.push(w[i]); i++; continue; }
+    const run = [w[i]];
+    while (out.length && isTerm(out[out.length - 1])) run.unshift(out.pop());     // "y" in front of "="
+    let j = i;
+    while (j + 1 < w.length && isTerm(w[j + 1])) { j++; run.push(w[j]); }
+    const trail = (/[.,;:]$/.exec(run[run.length - 1]) || [""])[0];
+    let expr = run.join(" ").replace(/[.,;:]$/, "").replace(/->/g, "\\to ").replace(/\*/g, "\\times ");
+    out.push("$" + expr + "$" + trail);
+    i = j + 1;
+  }
+  return out.join(" ");
+}
+
 function renderBoard(segment) {
   const board = segment.board;
   boardContentEl.replaceChildren();
@@ -486,7 +516,7 @@ function renderBoard(segment) {
   if (segment.source === "added") top.append(makeEl("span", "board-source", "Example / extra"));
   boardContentEl.append(top);
 
-  boardContentEl.append(makeEl("h2", "board-heading", board.heading));
+  boardContentEl.append(makeEl("h2", "board-heading", autoMath(board.heading)));
 
   if (board.type === "title" || board.type === "definition") {
     boardContentEl.append(makeEl("p", "board-text", board.text));
@@ -530,10 +560,47 @@ function renderBoard(segment) {
     const steps = makeEl("ol", "board-steps");
     board.items.forEach(function (item, index) {
       if (board.highlight >= 0 && index > board.highlight) return;
-      const li = makeEl("li", index === board.highlight ? "step-now" : "step-done", item);
+      const li = makeEl("li", index === board.highlight ? "step-now" : "step-done", autoMath(item));
       steps.append(li);
     });
     boardContentEl.append(steps);
+  }
+
+  if (board.type === "working") {
+    // A real whiteboard solution: one equation per line, written in order as the lecturer explains it.
+    // Lines start at the top and fill DOWN. Only when the board is full do the older lines slide up and fade.
+    const wrap = makeEl("div", "board-working");
+    const lastShown = board.highlight >= 0 ? Math.min(board.highlight, board.items.length - 1) : board.items.length - 1;
+    board.items.forEach(function (item, index) {
+      if (index > lastShown) return;
+      const bits = String(item).split("|||");
+      const math = bits[0].trim().replace(/^\$+|\$+$/g, "");
+      const note = (bits[1] || "").trim();
+      const isNow = index === lastShown;
+      const isFinal = isNow && index === board.items.length - 1 && board.items.length > 1;
+      const row = makeEl("div", "w-row" + (isNow ? " now" : "") + (isFinal ? " final" : ""));
+      row.append(makeEl("div", "w-math", "$\\displaystyle " + math + "$"));
+      if (note) row.append(makeEl("span", "w-note", note));
+      wrap.append(row);
+    });
+    boardContentEl.append(wrap);
+    const key = board.heading || "";
+    const sameProblem = key === workingKey;
+    const before = sameProblem ? workingScroll : 0;
+    workingKey = key;
+    const settle = function () {
+      wrap.scrollTop = before;                                   // where the board was a moment ago
+      const room = wrap.scrollHeight - wrap.clientHeight;
+      wrap.classList.toggle("is-full", room > 2);
+      if (room > 2) {
+        wrap.scrollTo({ top: wrap.scrollHeight, behavior: sameProblem ? "smooth" : "auto" });   // slide up only when full
+        workingScroll = wrap.scrollHeight - wrap.clientHeight;
+      } else {
+        workingScroll = 0;
+      }
+    };
+    requestAnimationFrame(settle);
+    [450, 1200].forEach(function (ms) { setTimeout(settle, ms); });     // KaTeX changes the height when it finishes drawing
   }
 
   if (board.type === "table") {
@@ -587,6 +654,7 @@ function renderBoard(segment) {
 const boardDotsEl = document.getElementById("boardDots");
 let pageTimer = 0;
 let pageSeq = 0;
+let workingKey = "", workingScroll = 0;      // remembers the working board so older lines slide up smoothly
 
 function boardFits() { return boardContentEl.scrollHeight <= boardContentEl.clientHeight + 2; }
 
@@ -609,6 +677,7 @@ function showBoardPage(items, pages, n, auto) {
 
 function fitBoard(segment) {
   clearPages();
+  if (boardContentEl.querySelector(".board-working")) { boardContentEl.classList.remove("cols2"); setBoardZoom(1); return; }   // the working board scrolls by itself
   boardContentEl.classList.remove("cols2");
   setBoardZoom(1);
   if (boardFits()) return;
@@ -1217,7 +1286,7 @@ function showSegment(index, shouldSpeak) {
   }
 
   // Near the end of this topic: start preparing the next topic so there is no long wait
-  if (playlist && shouldSpeak && current >= total - 3) prefetchNextTopic();
+  if (playlist && shouldSpeak && current >= total - 3) { prefetchNextTopic(); if (!hasMoreTopics()) offerNextLesson(false); }
 
   if (shouldSpeak) playCurrent(0);
 }
@@ -1303,6 +1372,106 @@ async function advanceTopic() {
 }
 
 
+/* ---------------------------------------------------------
+   "NEXT LESSON" BUTTON (top right)
+   Near the end of what you are learning, the next unit or topic of the same course is offered.
+   One tap prepares it and the classroom starts it, with no trip back to Contents.
+   --------------------------------------------------------- */
+const nextLessonBtn = document.getElementById("nextLessonBtn");
+let nextPlan;                    // undefined = not looked up yet, null = nothing next, {entries,label} = ready
+let nextPlanLoading = false;
+
+function entriesForTopicHere(node, siblings) {      // same rule as the Contents page: first topic opens the unit, last topic closes it
+  const index = siblings.indexOf(node);
+  const first = index <= 0, last = index === siblings.length - 1;
+  const out = [];
+  for (let part = 0; part < (node.parts || 1); part++) {
+    const intro = first && part === 0, recap = last && part === (node.parts || 1) - 1;
+    out.push({ sectionId: node.id, part: part, position: intro && recap ? "only" : intro ? "first" : recap ? "last" : "middle",
+      title: node.title + ((node.parts || 1) > 1 ? " (part " + (part + 1) + " of " + node.parts + ")" : "") });
+  }
+  return out;
+}
+
+async function planNextLesson() {
+  if (nextPlan !== undefined || nextPlanLoading || !lesson || !lesson.docId || !playlist) return;
+  nextPlanLoading = true;
+  try {
+    const response = await apiFetch("/api/doc/" + encodeURIComponent(lesson.docId));
+    const data = await response.json();
+    if (!response.ok) { nextPlan = null; return; }
+    const isLeafNode = function (n) { return !n.children || n.children.length === 0; };
+    const leaves = [], units = [];
+    (function walk(nodes) {
+      nodes.forEach(function (n) {
+        if (isLeafNode(n)) leaves.push(n);
+        else if (n.children.every(isLeafNode)) { units.push(n); n.children.forEach(function (c) { leaves.push(c); }); }
+        else walk(n.children);
+      });
+    })(data.outline || []);
+    const ids = playlist.entries.map(function (e) { return e.sectionId; });
+    const lastId = ids[ids.length - 1];
+    const manyTopics = new Set(ids).size > 1;
+    const unitOfLast = units.find(function (u) { return u.children.some(function (c) { return c.id === lastId; }); });
+    let plan = null;
+    if (manyTopics && unitOfLast) {
+      const at = units.indexOf(unitOfLast);
+      const nextUnit = units[at + 1];
+      if (nextUnit) {
+        let entries = [];
+        nextUnit.children.forEach(function (c) { entries = entries.concat(entriesForTopicHere(c, nextUnit.children)); });
+        plan = { entries: entries, label: nextUnit.title };
+      }
+    } else {
+      const at = leaves.findIndex(function (n) { return n.id === lastId; });
+      const nextLeaf = at >= 0 ? leaves[at + 1] : null;
+      if (nextLeaf) {
+        const unit = units.find(function (u) { return u.children.indexOf(nextLeaf) >= 0; });
+        plan = { entries: entriesForTopicHere(nextLeaf, unit ? unit.children : [nextLeaf]), label: nextLeaf.title };
+      }
+    }
+    nextPlan = plan;
+  } catch (error) {
+    nextPlan = undefined;                       // try again later
+  } finally {
+    nextPlanLoading = false;
+  }
+}
+
+async function offerNextLesson(finished) {
+  if (!nextLessonBtn || !lesson || !lesson.docId || !playlist) return;
+  if (nextPlan === undefined) await planNextLesson();
+  if (!nextPlan) return;
+  const short = nextPlan.label.length > 28 ? nextPlan.label.slice(0, 27) + "…" : nextPlan.label;
+  nextLessonBtn.textContent = "Next: " + short;
+  nextLessonBtn.title = "Next lesson: " + nextPlan.label;
+  nextLessonBtn.classList.toggle("is-soft", !finished);       // faded while the lesson is still finishing, solid when it is done
+  nextLessonBtn.hidden = false;
+}
+
+if (nextLessonBtn) {
+  nextLessonBtn.addEventListener("click", async function () {
+    if (!nextPlan || nextLessonBtn.disabled) return;
+    nextLessonBtn.disabled = true;
+    isPlaying = false;
+    stopSpeaking();
+    nextLessonBtn.textContent = "Preparing…";
+    subtitleEl.textContent = "Preparing the next lesson. It starts by itself.";
+    try {
+      const prefs = playlist.prefs;
+      const first = await fetchTopicLesson(lesson.docId, nextPlan.entries[0], nextPlan.entries[0].position || "only", prefs);
+      first.playlist = { entries: nextPlan.entries, index: 0, prefs: prefs, label: nextPlan.label };
+      first.autoStart = true;
+      sessionStorage.setItem("currentLesson", JSON.stringify(first));
+      window.location.reload();
+    } catch (error) {
+      nextLessonBtn.disabled = false;
+      nextLessonBtn.textContent = "Try again";
+      subtitleEl.textContent = (error && error.message ? error.message : "Could not prepare the next lesson.") + " Tap Next lesson to try again.";
+    }
+  });
+}
+
 function finishLesson() {
   isPlaying = false;
   stopSpeaking();
@@ -1314,6 +1483,7 @@ function finishLesson() {
     ? "Lesson complete. Press Start to watch it again, or open Contents to pick another section."
     : "Lesson complete. Press Start to watch it again.";
   statusEl.textContent = "Lesson complete";
+  offerNextLesson(true);
   // quiz.js defines offerQuiz(); it shows the "Take the quiz" button
   if (typeof offerQuiz === "function") offerQuiz();
 }

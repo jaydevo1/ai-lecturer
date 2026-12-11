@@ -69,7 +69,7 @@ const DOCS_DIR = process.env.DOCS_DIR || path.join(__dirname, "docs");      // u
 const store = require("./store")({ cacheDir: CACHE_DIR, docsDir: DOCS_DIR });
 
 // Change this word when the teaching prompt changes, so old saved lessons are not reused
-const PROMPT_VERSION = "v9";
+const PROMPT_VERSION = "v10";
 
 // Online use: a secret code that friends must type, and a daily limit per person,
 // so nobody can use up the free Gemini allowance. If ACCESS_CODE is empty (your own computer), the code is not asked.
@@ -154,7 +154,7 @@ const LESSON_SCHEMA = {
           board: {
             type: "OBJECT",
             properties: {
-              type:      { type: "STRING", enum: ["title", "definition", "diagram", "list", "formula", "steps", "table", "note", "code", "drawing"] },
+              type:      { type: "STRING", enum: ["title", "definition", "diagram", "list", "formula", "steps", "working", "table", "note", "code", "drawing"] },
               tag:       { type: "STRING" },
               heading:   { type: "STRING" },
               text:      { type: "STRING" },
@@ -283,11 +283,13 @@ MATHS, SCIENCE, TABLES AND CODE (apply whenever the topic has formulas, equation
 - Extra board types you may use:
     "formula": one important formula. Fields: tag (use "Formula"), heading (its name), latex (the formula only, in LaTeX, WITHOUT dollar signs), text (one short line saying what each letter means).
     "steps": a worked example solved step by step. Fields: tag (use "Worked example"), heading (the problem), items (EVERY step of the solution in order, each one short, showing the working), highlight (index of the step you are explaining right now, starting at 0).
+    "working": a worked MATHS or SCIENCE calculation written like a lecturer on a whiteboard: one real equation per line. Fields: tag (use "Worked example"), heading (the problem, maths inside $...$), items (EVERY line of the working in order; each item is the equation in LaTeX WITHOUT dollar signs, then " ||| ", then a very short label of 1 to 3 words such as "Substitute", "Expand", "Divide by dx", "Take the limit", "Answer"), highlight (index of the line you are explaining right now, starting at 0). Example item: "y + \\delta y = 3(x+\\delta x)^2 + 6 ||| Increment x". Use "working" instead of "steps" for ANY calculation, derivation, simplification, limit, derivative, integral, equation solving, physics or chemistry calculation or accounting entry. Use "steps" only for non-mathematical procedures.
     "table": a comparison or data table. Fields: tag, heading, columns (short column names), rows (each row is ONE string with its cells separated by " | ").
     "note": a warning, a tip or a rule of thumb. Fields: tag, heading, text.
     "code": program code. Fields: tag, heading, text (the code, with line breaks, at most 10 lines).
 - Write mathematics on the board in LaTeX between single dollar signs, inside heading, text, items or rows, for example $F = ma$ or $\\frac{a}{b}$. Chemistry formulas: $\\mathrm{H_2O}$. Do not use dollar signs for money.
 - NEVER put LaTeX, dollar signs, backslashes or symbols such as ^ _ { } in "speech" or "subtitle". Say the maths in words: "F equals m times a", "x squared plus two x", "a over b", "the square root of nine".
+- WORKING BOARD RULES: every item is a true mathematical transformation taken from the text's own method, in the text's own order and with its own numbers; never add a different method and never invent lines. Keep each line short enough for a phone screen (split long lines). The final item is the answer with its units. The segment for each line SPEAKS what we do and WHY, links it to the line before, and never reads the symbols aloud; if the text does not explain a step, say only what is done, never pretend the text explains it.
 - WORKED EXAMPLES: use the SAME "items" list in consecutive segments and raise "highlight" by one each time, so the board builds the solution while you explain. Each segment speaks only about its own step: what we do and why. Never skip a step. Show the working, then the final answer with its units.
 - Solve every calculation carefully and check the arithmetic and units before you write it. Never guess a number.
 - A line such as [Figure: ...] describes a picture in the PDF. Teach it with a diagram, table or steps board built from that description. Never say "as you can see in the figure" and never read the word Figure aloud as if the learner could see the page.
@@ -709,7 +711,7 @@ function quoteIsInSource(quote, sourceWords) {
    NEVER trust AI output blindly: fix or drop bad data, and remove
    any "exact quote" that is not really in the source text.
    --------------------------------------------------------- */
-const ALLOWED_BOARD_TYPES = ["title", "definition", "diagram", "list", "formula", "steps", "table", "note", "code", "drawing"];
+const ALLOWED_BOARD_TYPES = ["title", "definition", "diagram", "list", "formula", "steps", "working", "table", "note", "code", "drawing"];
 
 /* ---------------------------------------------------------
    SAFE DRAWINGS: the AI writes SVG, but we never pass its code straight to the browser.
@@ -853,7 +855,7 @@ function cleanLesson(raw, sourceText) {
         root: String(board.root || ""),
         children: Array.isArray(board.children) ? board.children.map(String) : [],
         highlight: Number.isInteger(board.highlight) ? board.highlight : -1,
-        items: Array.isArray(board.items) ? board.items.map(function (x) { return stripNumbering(x); }) : [],
+        items: Array.isArray(board.items) ? board.items.map(function (x) { return type === "working" ? String(x).trim() : stripNumbering(x); }) : [],
         svg: svg,
         latex: String(board.latex || "").replace(/^\s*\$+|\$+\s*$/g, "").trim(),
         columns: Array.isArray(board.columns) ? board.columns.map(String) : [],
@@ -2715,9 +2717,10 @@ const CARDS_SCHEMA = {
           sentence: { type: "STRING" },
           answer:   { type: "STRING" },
           topic:    { type: "STRING" },
-          examScore:{ type: "INTEGER" }
+          examScore:{ type: "INTEGER" },
+          standalone:{ type: "BOOLEAN" }
         },
-        required: ["sentence", "answer", "topic", "examScore"]
+        required: ["sentence", "answer", "topic", "examScore", "standalone"]
       }
     }
   },
@@ -2725,17 +2728,30 @@ const CARDS_SCHEMA = {
 };
 
 const CARDS_PROMPT = `
-You make exam revision cards, the way good Nigerian NOUN exam summaries are written: only the key facts an examiner is likely to ask.
+You make exam revision cards that look EXACTLY like real NOUN past-exam questions. Real NOUN exam questions (we studied 800+ of them) look like this:
+- They are SHORT: usually 8 to 16 words, one single fact per question.
+- About 90% are fill-in-the-blank: one blank hides one technical term. Typical shapes: "X is called ______.", "______ is the process of ...", "The ______ is used to ...", "... was proposed by ______.", "The two types of X are Y and ______."
+- The answer is almost always ONE word (58%) or TWO words (21%): a technical term, a name, a type or a category. Rarely a number, almost never a long phrase.
+- They test definitions and names ("is called", "is known as", "refers to"), types and categories, functions and purposes, features and characteristics, parts of something, who proposed or discovered something, and the "odd one out" among a group.
+- They never test vague opinions, examples from daily life, introductions or anything that needs the sentence before it.
+
+Your job: from the study material, pick the sentences an examiner would turn into such a question.
 - Each card is ONE complete sentence copied EXACTLY, word for word, from the study material. Do not rewrite, shorten, join or fix it.
-- ONLY pick sentences that state: a definition, a purpose or function, a characteristic or feature, a type or category, a list item, a step, an advantage or disadvantage, a law or formula in words, or a named person/term with its meaning. These are the facts exams ask.
+- ONLY pick sentences that state: a definition, a purpose or function, a characteristic or feature, a type or category, a list item with its lead-in, a step, an advantage or disadvantage, a law or formula in words, or a named person/term with its meaning.
 - NEVER pick: introductions, "in this module/unit you will...", objectives, outlines of topics, examples, everyday illustrations, opinions, vague or filler sentences (for example about accuracy, reliability or consistency), questions, headings, references.
-- "answer" is the ONE key term that the exam question would hide: the technical term, name, type, number or defining phrase (one to four words). Never hide a generic word such as module, unit, topic, following, system, concept, thing, way, use, it. The hidden answer must make the sentence a real exam question that has one clear correct answer. Copy it exactly as written in the sentence.
-- examScore: 1 to 5, how likely this exact fact is to appear in an exam (5 = a definition or key list). Give 4 or 5 only to real exam facts.
-- Prefer SHORT sentences (under about 25 words). If a sentence runs on with examples ("e.g.", "such as", "for example", "including a list"), copy only the first part, up to the point where the main statement is complete, and stop there. The cut part must still be a complete, meaningful sentence in the course's own words. Never copy a long sentence with a list of examples.
+- "answer" is the ONE key term that the exam question would hide: the technical term, name, type or defining word (ONE word whenever possible, at most three). The hidden answer must make a real exam question that has one clear correct answer. Never hide a generic word such as module, unit, topic, following, system, concept, thing, way, use, it. Copy it exactly as written in the sentence.
+- examScore: 1 to 5, how likely this exact fact is to appear in an exam (5 = a definition, a name or a key list item). Give 4 or 5 only to real exam facts.
+- Prefer SHORT sentences, 8 to 20 words (never more than about 28). If a sentence runs on with examples ("e.g.", "such as", "for example"), copy only the first part, up to the point where the main statement is complete, and stop there. The cut part must still be a complete, meaningful sentence in the course's own words.
+- Prefer definitions where the term itself is hidden ("______ is the process of ...") and "is called / is known as ______" style statements.
 - Every sentence must make sense ON ITS OWN, without the sentences before or after it. Never pick a sentence that starts with or depends on "It", "This", "These", "They", "Such", "He", "She", "Another", "However", "Also", "Thus", "Therefore", "Hence", or that points to "above", "below", "the following", "the example", "the figure" or "the table". Never pick a fragment, a list item without its lead-in, or a question.
 - Never include "the", "a" or "an" inside "answer": leave those words in the sentence.
 - Spread the cards across the whole material. Never use the same sentence twice. Never pick a sentence where the answer appears twice.
 - topic: 2 to 5 words naming the idea.
+- standalone: set true ONLY if a student who has never seen the course could read the sentence with the blank and know exactly what is being asked, and the answer is the one correct term. If the subject of the sentence is not named (for example "The atom then becomes a ____", "Mathematically it is expressed as ____", "The problem can be solved using the ____"), set false.
+- SKIP completely: sentences that contain formulas, equations, variables or symbols (x, y, q1, E, ε, =, Vm-1), numbered references ("equation 3.7", "property IV", "step 2", "theorem 3"), worked examples, or anything copied from a figure, graph or table. If the text looks garbled or has missing symbols, skip it.
+- Every answer in the set must be different. Never give two cards the same answer.
+- The answer must be a real term (noun or short noun phrase) that the sentence defines or names, never a direction, a sign, a letter, a number or a vague phrase such as "same direction", "units of E", "towards west".
+- Quality beats quantity: if the material has fewer good facts, return fewer cards.
 `;
 
 function cardNorm(text) {
@@ -2750,16 +2766,31 @@ const CARD_BAD_SENTENCE = /\b(in this (module|unit|course)|you will (cover|learn
 // sentences that lean on a missing earlier sentence or on a figure/list, so they cannot stand alone
 const CARD_DEPENDENT = /^\W*(it|its|this|that|these|those|they|them|their|such|he|she|another|other|however|also|thus|therefore|hence|moreover|furthermore|but|and|so|then|here|there|both|either|neither|each of|one of)\b|\b(above|below|following|preceding|previous(ly)? (stated|mentioned)|as shown|figure|fig\.|table \d|example \d|see (the )?(figure|table|section))\b|\?\s*$/i;
 
+// formulas, symbols, numbered references and garbled text cannot make a fair exam question
+const CARD_MATHY = /[=\\^<>\u2211\u222B\u221A\u03B5\u03C0]|\b[A-Za-z]\d\b|\b(equation|eqn?\.?|property|theorem|step|rule|formula|law|lemma|definition|section|chapter|page)\s+(\d|[ivx]+\b)|\b[B-HJ-Zb-z]\b|\s[.,;]\S|\.[A-Z][a-z]|\bof\s+as\b/;
+// openers that need an earlier sentence to make sense
+const CARD_OPENER = /^\W*(mathematically|in (other|the other) words|in this case|in that case|for (example|instance)|note that|notice that|you should|you can|you will|we can|we have|let us|let |suppose|where|which|when (this|it)|if (this|it)|as a result|in (addition|summary|conclusion)|on the other hand|similarly|likewise|consequently|accordingly|in fact|the (problem|solution|answer|result|value|figure|equation|diagram|graph)\b)/i;
+const CARD_BAD_START_ANSWER = /^(of|to|in|on|at|by|for|with|from|towards?|units? of|same|opposite|neutral|positive|negative|zero|equal)\b/i;
+
 function cleanCards(raw, sourceText) {
+  const usedAnswers = new Set();
   const source = cardNorm(sourceText);
   const seen = new Set();
   const out = [];
   (raw.cards || []).forEach(function (c) {
     const sentence = String(c.sentence || "").replace(/\s+/g, " ").trim();
     const answer = String(c.answer || "").replace(/\s+/g, " ").trim().replace(/^[\s.,;:]+|[\s.,;:]+$/g, "").replace(/^(the|a|an)\s+/i, "");
-    if (!sentence || !answer || sentence.length < 25 || sentence.length > 220) return;
-    if (answer.split(" ").length > 4 || answer.length > 40 || answer.length < 3) return;
+    if (!sentence || !answer || sentence.length < 25 || sentence.length > 190) return;      // real exam questions are short
+    if (answer.split(" ").length > 3 || answer.length > 32 || answer.length < 3) return;      // real exam answers are 1 to 2 words (79%)
     if (CARD_BAD_ANSWERS.has(answer.toLowerCase()) || CARD_BAD_SENTENCE.test(sentence) || CARD_DEPENDENT.test(sentence)) return;
+    if (c.standalone !== true) return;                                   // the AI itself said it is not self-contained
+    if (CARD_MATHY.test(sentence) || CARD_OPENER.test(sentence)) return; // symbols, numbered references, "then/where/notice" openers
+    if (CARD_BAD_START_ANSWER.test(answer) || /\d/.test(answer) || /\b[A-Za-z]\b/.test(answer.replace(/^[A-Za-z]$/, ""))) return;
+    const aw = answer.toLowerCase().split(" ");
+    if (new Set(aw).size !== aw.length) return;                          // "farm management farm"
+    const akey = aw.join(" ").replace(/(es|s)$/, "");
+    if (usedAnswers.has(akey)) return;                                   // one card per answer
+    if (sentence.split(" ").length < 7) return;                          // too short to be a fair question
     if (!/[.!:)]["')]?$/.test(sentence)) return;                       // a cut-off sentence has no proper ending
     if (Number(c.examScore) < 4) return;
     if (!source.includes(cardNorm(sentence))) return;                    // must be the course's own words
@@ -2770,6 +2801,7 @@ function cleanCards(raw, sourceText) {
     const key = cardNorm(sentence);
     if (seen.has(key)) return;
     seen.add(key);
+    usedAnswers.add(akey);
     const exact = sentence.slice(at, at + answer.length);                // the course's own capitals
     out.push({
       blank: sentence.slice(0, at) + "_____" + sentence.slice(at + answer.length),
@@ -2779,6 +2811,80 @@ function cleanCards(raw, sourceText) {
     });
   });
   return out;
+}
+
+
+/* ---------- Maths and science cards: formulas, laws, units, worked answers ---------- */
+const MATH_SCHEMA = {
+  type: "OBJECT",
+  properties: { cards: { type: "ARRAY", items: { type: "OBJECT",
+    properties: {
+      question: { type: "STRING" }, answer: { type: "STRING" }, kind: { type: "STRING" },
+      evidence: { type: "STRING" }, topic: { type: "STRING" }, examScore: { type: "INTEGER" }, standalone: { type: "BOOLEAN" }
+    },
+    required: ["question", "answer", "kind", "evidence", "topic", "examScore", "standalone"]
+  } } },
+  required: ["cards"]
+};
+
+const MATH_PROMPT = `
+You make exam revision cards for a MATHS or SCIENCE unit, in the style of real NOUN past questions: short, one fact each, one blank "_____", a short answer.
+Card kinds (use a good mix):
+- "formula": "The formula for the force between two point charges is _____." Answer = the formula in plain text, using the course's own letters, like F = k q1 q2 / r^2.
+- "law": "The law that states ... is called _____." Answer = the name.
+- "term": "The ______ is the quantity that ..." / "_____ is defined as ..." Answer = the technical term (1 to 3 words).
+- "unit": "The SI unit of electric field strength is _____." Answer = the unit.
+- "calc": a very short question with all its numbers, taken from a worked example in the material, ending in "= _____" or "is _____", and the final answer with its unit.
+Rules:
+- Use ONLY facts, formulas, laws, terms, units and worked answers that are in the study material. Never invent or "fix" a formula. If the text has missing or garbled symbols, skip that fact.
+- "evidence" = ONE exact sentence or line copied word for word from the study material that proves the card.
+- "question" must be complete and understandable ON ITS OWN: it names the subject and contains exactly one "_____". Never refer to "the above", "this equation", "property IV", "equation 3.7", a figure or a table. Never use a letter without saying what it is.
+- "answer" is short (a term of 1 to 3 words, a unit, a number with its unit, or a short formula under 40 characters). Never reveal the answer in the question. Every answer must be different.
+- examScore 1 to 5: how likely it is in an exam. Give 4 or 5 only to key formulas, laws, definitions and units.
+- standalone: true only if a stranger could answer from the question alone.
+- topic: 2 to 5 words.
+- Quality beats quantity: fewer cards is fine.
+`;
+
+function mathSq(t) {
+  return String(t || "").toLowerCase().replace(/[²]/g, "2").replace(/[³]/g, "3").replace(/[^a-z0-9]/g, "");
+}
+
+function cleanMathCards(raw, sourceText) {
+  const source = cardNorm(sourceText);
+  const sourceSq = mathSq(sourceText);
+  const used = new Set();
+  const out = [];
+  (raw.cards || []).forEach(function (c) {
+    const question = String(c.question || "").replace(/\s+/g, " ").trim();
+    const answer = String(c.answer || "").replace(/\s+/g, " ").trim().replace(/^[\s.,;:]+|[\s.,;:]+$/g, "");
+    const evidence = String(c.evidence || "").replace(/\s+/g, " ").trim();
+    if (c.standalone !== true || Number(c.examScore) < 4) return;
+    if (!question || !answer || question.length < 20 || question.length > 230 || answer.length > 40) return;
+    if ((question.match(/_{3,}/g) || []).length !== 1) return;
+    if (/\b(above|below|following|this equation|this formula|figure|table|fig\.)\b|\b(equation|property|theorem|step)\s+(\d|[ivx]+\b)/i.test(question)) return;
+    if (!evidence || !source.includes(cardNorm(evidence))) return;       // proof must be the course's own words
+    const aq = mathSq(answer);
+    if (aq.length < 1 || !sourceSq.includes(aq)) return;                 // the answer must really be in the course text
+    if (mathSq(question).includes(aq) && aq.length > 2) return;          // answer leaked into the question
+    if (used.has(aq)) return;
+    used.add(aq);
+    out.push({
+      blank: question.replace(/_{3,}/, "_____"),
+      answer: answer,
+      sentence: evidence,
+      topic: String(c.topic || "").slice(0, 60)
+    });
+  });
+  return out;
+}
+
+// maths / physics / chemistry text is full of symbols, so ordinary sentence cards come out broken
+function looksMathy(text) {
+  const t = String(text || "");
+  if (t.length < 200) return false;
+  const marks = (t.match(/[=^∑∫√πε²³×]|\b[A-Za-z]\d\b|\b(equation|theorem|formula|derivative|integral|limit)\b/gi) || []).length;
+  return marks / (t.length / 1000) >= 4;
 }
 
 app.post("/api/cards", async function (req, res) {
@@ -2813,7 +2919,7 @@ app.post("/api/cards", async function (req, res) {
 
   const count = Math.min(Math.max(Math.floor(Number(req.body.count)) || 10, 3), 15);
   const avoid = Array.isArray(req.body.avoid) ? req.body.avoid.slice(0, 60).map(function (q) { return String(q).slice(0, 120); }) : [];
-  const key = cacheKey(["cards4", title, sourceText, String(count), String(round), avoid.join("|")]);
+  const key = cacheKey(["cards6", title, sourceText, String(count), String(round), avoid.join("|")]);
   const saved = await readCache(key);
   if (saved) return res.json(Object.assign({}, saved, { cached: true }));
 
@@ -2822,14 +2928,25 @@ app.post("/api/cards", async function (req, res) {
     (avoid.length ? "\nSentences already used (do NOT use these again):\n- " + avoid.join("\n- ") + "\n" : "") +
     '\n\nStudy material:\n"""\n' + sourceText + '\n"""';
 
-  try {
+  async function textCards() {
     const out = await runWithFallback({ systemText: CARDS_PROMPT, parts: [{ text: prompt }], schema: CARDS_SCHEMA, temperature: 0.3 });
-    const cards = cleanCards(out.result, sourceText).slice(0, count);
-    if (cards.length < 3) throw new Error("The AI did not produce usable cards. Try again.");
+    return { model: out.model, cards: cleanCards(out.result, sourceText) };
+  }
+  async function mathCards() {
+    const out = await runWithFallback({ systemText: MATH_PROMPT, parts: [{ text: prompt }], schema: MATH_SCHEMA, temperature: 0.2 });
+    return { model: out.model, cards: cleanMathCards(out.result, sourceText) };
+  }
+
+  try {
+    const mathy = looksMathy(sourceText);
+    let got = await (mathy ? mathCards() : textCards());
+    if (got.cards.length < 3) got = await (mathy ? textCards() : mathCards());   // second chance with the other style
+    const cards = got.cards.slice(0, count);
+    if (cards.length < 3) throw new Error("This part of the course has too few clean facts for cards. Try another topic.");
     const pack = { title: title, cards: cards };
     await writeCache(key, pack);
-    console.log("Exam cards ready from " + out.model + " (" + cards.length + " cards).");
-    res.json(Object.assign({}, pack, { model: out.model, cached: false }));
+    console.log("Exam cards ready from " + got.model + " (" + cards.length + " cards, " + (mathy ? "maths" : "text") + " style).");
+    res.json(Object.assign({}, pack, { model: got.model, cached: false }));
   } catch (error) {
     console.error("Cards failed:", describe(error), error.details || "");
     const friendly = friendlyError(error);

@@ -1,9 +1,4 @@
-EVERYTHING IN ONE (replaces v3out42, 43, 44, 45)
-
-Copy ALL of this over your project folder (say Yes to replace):
-  classroom.html, classroom.css, player.js
-  server/server.js
-  images/lecturer/   (the lecturer clips)
-  voice-service/     (NEW folder: the voice server)
-Then, from the MAIN project folder: git add . / git commit -m "lecturer box, app voice" / git push
-Then follow voice-service/README.txt to make the second Render service.
+UPDATE (11 Dec): maths whiteboard + Next lesson button + sharper Exam Cards.
+Copy these over your project (same places): server/server.js, cards.js, player.js, classroom.css, classroom.html.
+Then git add . / commit / push. Wait for Render Live.
+NOTE: new lessons use the new board. Old saved lessons keep their old look until regenerated.
