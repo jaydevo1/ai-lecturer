@@ -484,10 +484,10 @@ function liveReset(segment) {
 // If the AI forgot the dollar signs, wrap obvious maths (x^2, lim(x->1), a_1) so it is still drawn as maths
 function autoMath(text) {
   const t = String(text || "");
-  if (t.indexOf("$") >= 0 || !/[\^_=]|->|\blim\b/.test(t)) return t;
+  if (t.indexOf("$") >= 0 || !/[\^_=]|->|\blim\b|\\[a-zA-Z]/.test(t)) return t;
   const w = t.split(/\s+/);
-  const isTerm = function (x) { return /[\^_=*\/]|->|\d|[()]/.test(x) || /^[A-Za-z]$/.test(x) || /^[+\-<>]+$/.test(x); };
-  const isCore = function (x) { return /[\^_=]|->/.test(x) || /^(lim|sin|cos|tan|log|ln)\(/i.test(x); };
+  const isTerm = function (x) { return /[\^_=*\/\\]|->|\d|[()]/.test(x) || /^[A-Za-z]$/.test(x) || /^[+\-<>]+$/.test(x); };
+  const isCore = function (x) { return /[\^_=\\]|->/.test(x) || /^(lim|sin|cos|tan|log|ln)\(/i.test(x); };
   const out = [];
   let i = 0;
   while (i < w.length) {
@@ -502,6 +502,32 @@ function autoMath(text) {
     i = j + 1;
   }
   return out.join(" ");
+}
+
+/* Which line of the working is "now"?  The AI is asked to raise "highlight" by one for each segment, but it often
+   forgets (the board then sat on the final answer from the start). So we work it out from the position of this
+   segment inside the run of segments that share the same working, and only trust the AI's numbers when they
+   really do go up. */
+function workingLastLine(segment, board) {
+  const items = board.items || [];
+  if (!items.length) return -1;
+  const segments = (lesson && lesson.segments) || [];
+  let at = segments.indexOf(segment);
+  if (at < 0) at = typeof current === "number" ? current : 0;
+  const same = function (s) {
+    return s && s.board && s.board.type === "working" && s.board.heading === board.heading && (s.board.items || []).length === items.length;
+  };
+  let first = at, last = at;
+  while (first > 0 && same(segments[first - 1])) first--;
+  while (last < segments.length - 1 && same(segments[last + 1])) last++;
+  const run = last - first + 1, k = at - first;
+  const marks = [];
+  for (let i = first; i <= last; i++) marks.push(segments[i].board.highlight);
+  const aiGood = marks.every(function (m, i) { return Number.isInteger(m) && m >= 0 && m < items.length && (i === 0 || m >= marks[i - 1]); }) && new Set(marks).size > 1;
+  if (aiGood) return board.highlight;
+  if (run <= 1) return items.length - 1;                                   // a single segment: show everything
+  if (run >= items.length) return Math.min(k, items.length - 1);          // one new line for each segment
+  return Math.round((k * (items.length - 1)) / (run - 1));                // fewer segments than lines: spread them evenly
 }
 
 function renderBoard(segment) {
@@ -570,7 +596,7 @@ function renderBoard(segment) {
     // A real whiteboard solution: one equation per line, written in order as the lecturer explains it.
     // Lines start at the top and fill DOWN. Only when the board is full do the older lines slide up and fade.
     const wrap = makeEl("div", "board-working");
-    const lastShown = board.highlight >= 0 ? Math.min(board.highlight, board.items.length - 1) : board.items.length - 1;
+    const lastShown = workingLastLine(segment, board);
     board.items.forEach(function (item, index) {
       if (index > lastShown) return;
       const bits = String(item).split("|||");
