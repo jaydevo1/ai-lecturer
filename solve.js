@@ -9,13 +9,15 @@ const $ = function (id) { return document.getElementById(id); };
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 
 const MAX_SHOTS = 10;
-let shots = [];               // [{ mimeType, data, url }]
+let shots = [];               // [{ mimeType, data, url, key }]   key = its place in the saved list (see sw.js)
+const QUEUE = "noveda-shared-shot";
 
 const BASIS = {
-  material:  { label: "From your course material", cls: "b-material" },
-  inferred:  { label: "Worked out from your course material", cls: "b-inferred" },
-  general:   { label: "Outside your material. Not verified", cls: "b-general" },
-  uncertain: { label: "Not sure. Check it yourself", cls: "b-uncertain" }
+  material:  { label: "From your material", cls: "b-material", tag: "material" },
+  inferred:  { label: "Based on your material", cls: "b-inferred", tag: "material" },
+  web:       { label: "Not in your material. Confirmed online", cls: "b-web", tag: "online" },
+  general:   { label: "Not in your material", cls: "b-general", tag: "outside" },
+  uncertain: { label: "Best guess", cls: "b-uncertain", tag: "guess" }
 };
 
 /* ---------- courses ---------- */
@@ -62,13 +64,13 @@ function drawThumbs() {
     const t = el("div", "sv-thumb");
     const img = el("img"); img.src = s.url; img.alt = "Screenshot " + (i + 1);
     const x = el("button", "", "×"); x.type = "button"; x.setAttribute("aria-label", "Remove");
-    x.addEventListener("click", function () { shots.splice(i, 1); drawThumbs(); });
+    x.addEventListener("click", function () { const gone = shots.splice(i, 1)[0]; if (gone && gone.key && "caches" in window) caches.open(QUEUE).then(function (c) { c.delete(gone.key); }); drawThumbs(); });
     t.append(img, x); box.append(t);
   });
   $("pickBtn").hidden = shots.length >= MAX_SHOTS;
 }
 // shrink big phone screenshots: faster to send, same readable text
-function prepare(blob) {
+function prepare(blob, key) {
   return new Promise(function (resolve, reject) {
     const url = URL.createObjectURL(blob);
     const img = new Image();
@@ -79,7 +81,7 @@ function prepare(blob) {
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
       const dataUrl = c.toDataURL("image/jpeg", 0.85);
-      shots.push({ mimeType: "image/jpeg", data: dataUrl.split(",")[1], url: dataUrl });
+      shots.push({ mimeType: "image/jpeg", data: dataUrl.split(",")[1], url: dataUrl, key: key || "" });
       resolve();
     };
     img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("Could not open that picture.")); };
@@ -95,17 +97,18 @@ async function addFiles(files) {
 }
 $("file").addEventListener("change", function () { const fs = Array.from($("file").files); $("file").value = ""; addFiles(fs); });
 
-// screenshots shared from the phone's Share menu (caught by sw.js): they start working at once
+// Collect mode: every screenshot shared from the phone's Share menu was saved in a list by sw.js.
+// They are waiting here. "?go=1" (the button on the "Added" page) starts the answers at once.
 (async function () {
-  if (!/[?&]shared=1/.test(location.search) || !("caches" in window)) return;
+  if (!("caches" in window)) return;
   try {
-    const cache = await caches.open("noveda-shared-shot");
-    const keys = await cache.keys();
-    for (const k of keys) { const r = await cache.match(k); if (r) await prepare(await r.blob()); }
-    await caches.delete("noveda-shared-shot");
+    const cache = await caches.open(QUEUE);
+    const keys = (await cache.keys()).map(function (r) { return r.url; }).sort();
+    for (const k of keys) { if (shots.length >= MAX_SHOTS) break; const r = await cache.match(k); if (r) await prepare(await r.blob(), k); }
     drawThumbs();
-    if (shots.length && (await coursesReady) && $("course").value) { $("status").textContent = shots.length + " screenshot" + (shots.length > 1 ? "s" : "") + " received. Working on it..."; ask(); }
-    else if (shots.length) $("status").textContent = "Screenshots received. Choose your course, then tap Get the answers.";
+    if (!shots.length) return;
+    $("status").textContent = shots.length + " screenshot" + (shots.length > 1 ? "s" : "") + " in your list.";
+    if (/[?&]go=1/.test(location.search) && (await coursesReady) && $("course").value) ask();
   } catch (e) { console.error(e); }
 })();
 
@@ -122,9 +125,11 @@ async function ask() {
   try { localStorage.setItem("lastDocId", docId); } catch (e) { /* fine */ }
   const stop = startWaitTimer(function (m) { $("status").textContent = m; }, shots.length > 1 ? "Reading " + shots.length + " screenshots and checking your material" : "Finding the answer in your material");
   try {
-    const body = shots.length ? { docId: docId, images: shots.map(function (s) { return { mimeType: s.mimeType, data: s.data }; }) } : { docId: docId, text: text };
+    const others = Array.from($("course").options).map(function (o) { return o.value; }).filter(function (v) { return v !== docId; });
+    const body = shots.length ? { docId: docId, others: others, images: shots.map(function (s) { return { mimeType: s.mimeType, data: s.data }; }) } : { docId: docId, others: others, text: text };
     const data = await postJson("/api/solve", body);
-    $("status").textContent = "";
+    if ("caches" in window) { try { await caches.delete(QUEUE); } catch (e) { /* fine */ } }
+    $("status").textContent = data.switchedFrom ? "These questions match \u201C" + data.course + "\u201D better than \u201C" + data.switchedFrom + "\u201D, so I used " + data.course + "." : "";
     render(data.answers || []);
   } catch (error) {
     console.error(error);
@@ -138,26 +143,34 @@ function pageText(src) {
   return "page " + src.pdfPage;
 }
 function shortAnswer(a) {
-  if (a.basis === "uncertain" && a.optionIndex < 0) return "?";
   if (a.optionIndex >= 0) return "ABCDEF"[a.optionIndex];
-  return a.answer.length > 10 ? "✓" : a.answer;
+  if (!a.answer) return "?";
+  return a.answer.length > 10 ? "\u2713" : a.answer;
 }
 
 function render(answers) {
   const cards = $("cards"), glance = $("glance");
   cards.textContent = ""; glance.textContent = "";
   if (!answers.length) { $("status").textContent = "No answer came back. Try again."; return; }
+  const count = {}; answers.forEach(function (a) { const t = (BASIS[a.basis] || BASIS.uncertain).tag; count[t] = (count[t] || 0) + 1; });
+  const parts = [];
+  if (count.material) parts.push(count.material + " from your material");
+  if (count.online) parts.push(count.online + " confirmed online");
+  if (count.outside) parts.push(count.outside + " outside your material");
+  if (count.guess) parts.push(count.guess + " best guess");
+  const wrong = (count.outside || 0) + (count.guess || 0) + (count.online || 0);
+  $("status").textContent += (parts.length ? " " + parts.join(", ") + "." : "") + (wrong >= Math.ceil(answers.length / 2) && answers.length >= 3 ? " Many are not in this course. Check that you chose the right course." : "");
   answers.forEach(function (a, i) {
     const b = BASIS[a.basis] || BASIS.uncertain;
     const chip = el("button", "sv-chip " + b.cls); chip.type = "button";
-    chip.append(el("span", "", (i + 1) + " · " + shortAnswer(a)), el("small", "", a.basis === "material" ? "material" : a.basis === "inferred" ? "worked out" : a.basis === "general" ? "outside" : "not sure"));
+    chip.append(el("span", "", (i + 1) + " \u00b7 " + shortAnswer(a)), el("small", "", b.tag));
     glance.append(chip);
 
     const card = el("details", "sv-ans"); card.id = "ans" + i;
     const sum = el("summary");
     sum.append(el("span", "", (i + 1) + "."), el("span", "", a.question));
     card.append(sum);
-    card.append(el("span", "sv-badge " + b.cls, b.label + (a.confidence && a.basis !== "uncertain" ? " · " + a.confidence + " confidence" : "")));
+    card.append(el("span", "sv-badge " + b.cls, b.label + (a.confidence === "low" && a.basis !== "uncertain" ? " \u00b7 low confidence" : "")));
     if (a.options && a.options.length) {
       const opts = el("div", "sv-opts");
       a.options.forEach(function (o, k) {
@@ -166,17 +179,25 @@ function render(answers) {
         opts.append(row);
       });
       card.append(opts);
+    } else if (a.answer) {
+      card.append(el("div", "sv-answer", a.answer));
     }
-    if (a.optionIndex < 0 && a.answer) card.append(el("div", "sv-answer", a.answer));
     if (a.reason) card.append(el("p", "sv-reason", a.reason));
     if (a.source) {
       const src = el("div", "sv-src");
-      const where = [a.source.heading, pageText(a.source)].filter(Boolean).join(" · ");
-      src.append(el("small", "", "Where in your material" + (where ? ": " + where : "")), el("span", "", "“" + a.source.quote + "”"));
+      const where = [a.source.heading, pageText(a.source)].filter(Boolean).join(" \u00b7 ");
+      src.append(el("small", "", "Where in your material" + (where ? ": " + where : "")), el("span", "", "\u201C" + a.source.quote + "\u201D"));
       card.append(src);
     }
-    if (a.basis === "general") card.append(el("p", "sv-careful", "This is not in your course material and I could not verify it. Check your textbook or lecturer before you rely on it."));
-    if (a.basis === "uncertain") card.append(el("p", "sv-careful", "I could not establish a reliable answer. Do not guess from this. Look it up in your material."));
+    if (a.sources && a.sources.length) {
+      const web = el("div", "sv-src sv-web");
+      web.append(el("small", "", "Checked online"));
+      a.sources.forEach(function (s) {
+        const link = el("a", "", s.title || s.url); link.href = s.url; link.target = "_blank"; link.rel = "noopener noreferrer";
+        web.append(link);
+      });
+      card.append(web);
+    }
     cards.append(card);
     chip.addEventListener("click", function () { card.open = true; card.scrollIntoView({ behavior: "smooth", block: "start" }); });
   });

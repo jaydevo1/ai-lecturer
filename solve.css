@@ -50,3 +50,8 @@ details.sv-ans > summary::-webkit-details-marker { display: none; }
 .sv-badge.b-uncertain { color: var(--muted); }
 .sv-careful { margin: 0; font-size: 0.88rem; color: #9a6a0a; line-height: 1.45; }
 .sv-glance, details.sv-ans { scroll-margin-top: 72px; }
+
+.sv-badge.b-web { color: #0b6b5e; border-color: #1d9c88; background: rgba(29,156,136,0.12); }
+.sv-badge.b-general { color: #6b5a2a; border-color: #d9c28a; background: rgba(217,194,138,0.16); }
+.sv-chip.b-web { border-color: #1d9c88; }
+.sv-web a { display: block; color: var(--accent); font-weight: 600; word-break: break-word; margin-top: 2px; }

@@ -443,6 +443,7 @@ async function callGemini(model, request, useThinking) {
   if (request.systemText) {
     body.systemInstruction = { parts: [{ text: request.systemText }] };
   }
+  if (request.tools) body.tools = request.tools;          // e.g. [{ google_search: {} }] to check facts online
 
   let bodyText;
   let httpStatus;
@@ -471,6 +472,10 @@ async function callGemini(model, request, useThinking) {
     const data = JSON.parse(bodyText);
     const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
     answerText = parts.map(function (p) { return p.text || ""; }).join("");
+    if (request.onSources) {
+      const chunks = (data.candidates && data.candidates[0] && data.candidates[0].groundingMetadata && data.candidates[0].groundingMetadata.groundingChunks) || [];
+      request.onSources(chunks.map(function (c) { return c.web ? { title: c.web.title || "", url: c.web.uri || "" } : null; }).filter(Boolean));
+    }
   } catch (err) {
     const error = new Error("Google sent something that is not JSON");
     error.kind = "badjson";
@@ -513,7 +518,7 @@ function lowerSchema(node) {
 }
 
 function canUseGroq(request) {
-  return Boolean(GROQ_KEY) && !request.parts.some(function (part) { return part.inlineData; });
+  return Boolean(GROQ_KEY) && !request.tools && !request.parts.some(function (part) { return part.inlineData; });
 }
 
 async function callGroq(request, withReasoning, groqModel) {
@@ -904,9 +909,11 @@ async function extractPdfPages(buffer) {
   const unpdf = await import("unpdf");
   const pdf = await unpdf.getDocumentProxy(new Uint8Array(buffer));   // must be a plain Uint8Array
   const result = await unpdf.extractText(pdf, { mergePages: false });
-  return result.text.map(function (t) {
+  const pages = result.text.map(function (t) {
     return String(t).replace(/\r/g, "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   });
+  // some PDFs have no real spaces ("intoobjectcodebeforethe"): split the words again so search and lessons work
+  return require("./unglue").ungluePages(pages);
 }
 
 // Photos of pages: Gemini reads the pictures and returns the text
@@ -2555,7 +2562,7 @@ app.post("/api/ask", async function (req, res) {
    basis: "material" (stated in it) | "inferred" (follows from it) | "general" (outside it, NOT verified) | "uncertain"
    It is a study helper: the answer comes with the reason and the place in the course material.
    --------------------------------------------------------- */
-const { findPassages } = require("./retrieval");
+const { findPassages, matchScore } = require("./retrieval");
 const MAX_SOLVE_IMAGES = 10, MAX_SOLVE_QUESTIONS = 12, SOLVE_GROUP = 5;
 
 const READ_SHOT_SCHEMA = {
@@ -2593,18 +2600,18 @@ const SOLVE_SCHEMA = {
   required: ["answers"]
 };
 const SOLVE_PROMPT = `
-You are a careful study helper for a university student. The student may use your answer in a real assessment, so accuracy matters more than always giving an answer.
+You are a careful study helper for a university student who is practising for an assessment. Be direct and useful: always give the answer you judge most likely correct.
 You get numbered extracts from THEIR course material and questions. The extracts were found by a search, so they may be incomplete or use different words from the question (for example "machine-independent" for "requires no knowledge of the hardware"). Read them carefully and look for the idea, not only the exact words.
 For every question decide HOW you know the answer (basis):
 - "material": the extracts state it (the same fact, even in other words). passage = the number of the extract, sourceQuote = one sentence copied EXACTLY from that extract (at most 220 characters).
-- "inferred": the extracts do not state it directly, but it follows clearly from what they say. Give passage and a quote for the part you used, and explain the step in the reason.
-- "general": nothing in the extracts helps, but it is a standard, well-established textbook fact you are sure of. passage = 0, sourceQuote = "". Say in the reason that it comes from outside the course material.
-- "uncertain": you cannot establish the answer reliably. Do not guess. optionIndex = -1, answer = what you would need to know, confidence = "low".
+- "inferred": the extracts do not state it directly, but it follows from what they say. Give passage and a quote for the part you used, and explain the step in the reason.
+- "general": nothing in the extracts helps, but you know the answer from standard textbook knowledge. passage = 0, sourceQuote = "". Do NOT write phrases like "not in the material" in the reason: just explain why the answer is right.
+- "uncertain": the question can be read more than one way or you genuinely cannot tell. Still give your best option, with confidence "low".
 Rules:
-- Multiple-choice: optionIndex is the position (starting at 0) of the correct option and answer is that option's text. Check every option against the evidence before choosing, and do not choose an option only because it sounds plausible.
-- Never choose "None of the options" / "None of the above" because you failed to find something. Choose it only if the evidence shows that every other option is wrong. Otherwise use "uncertain".
+- Multiple-choice: optionIndex is the position (starting at 0) of the option you judge correct and answer is that option's text. Check every option against the evidence before choosing, and do not choose an option only because it sounds plausible.
+- Never choose "None of the options" / "None of the above" because you failed to find something. Choose it only if every other option is clearly wrong.
 - Not multiple-choice: optionIndex = -1 and answer is a short answer (a word, a phrase or one sentence).
-- confidence "high" only when the evidence is direct and clear. Use "medium" or "low" otherwise.
+- confidence: "high" when the evidence is direct and clear; "medium" or "low" otherwise.
 - reason: one or two plain sentences saying WHY, so the student learns it.
 - One entry per question, in the same order.
 `;
@@ -2636,25 +2643,59 @@ async function solveGroup(doc, questions, extra, wide) {
     const quote = String(a.sourceQuote || "").trim();
     let passage = Number.isInteger(a.passage) && a.passage >= 1 && a.passage <= passages.length ? passages[a.passage - 1] : null;
     // the quote must really be in the extract the AI points to (or, failing that, in any extract)
-    if (quote && (!passage || !flat(passage.text).includes(flat(quote)))) {
-      passage = passages.find(function (p) { return flat(p.text).includes(flat(quote)); }) || null;
+    if (quote && (!passage || !quoteIn(passage.text, quote))) {
+      passage = passages.find(function (p) { return quoteIn(p.text, quote); }) || null;
     }
     let verified = Boolean(quote && passage);
     if ((basis === "material" || basis === "inferred") && !verified) {
-      basis = "uncertain"; idx = -1; confidence = "low";                  // a claim we cannot prove is never shown as an answer
+      basis = "inferred"; if (confidence === "high") confidence = "medium";   // a quote we cannot find is not shown, and certainty goes down
     }
     // "None of the options" only counts when it is backed by evidence
     const chosen = idx >= 0 ? q.options[idx] : "";
-    if (/^none of (the )?(above|options|these)/i.test(chosen) && basis !== "material" && basis !== "inferred") { idx = -1; basis = "uncertain"; confidence = "low"; }
-    if (basis === "general" && confidence === "high") confidence = "medium";    // we cannot verify outside knowledge
+    if (/^none of (the )?(above|options|these)/i.test(chosen) && basis !== "material" && basis !== "inferred") { idx = -1; basis = "uncertain"; confidence = "low"; }   // never chosen only because nothing was found
     return {
       question: q.question, options: q.options, optionIndex: idx,
       answer: idx >= 0 ? q.options[idx] : String(a.answer || "").trim(),
       basis: basis, confidence: confidence, reason: String(a.reason || "").trim(),
+      sources: [],
       source: verified ? { quote: quote, heading: passage.heading, pdfPage: passage.pdfPage, printedPage: passage.printedPage } : null
     };
   });
   return { answers: answers, model: out.model };
+}
+
+
+// Questions the course material did not answer are checked on the web (Google Search through Gemini).
+// If the web gives a clear answer it is used and the sources are shown; if not, the earlier answer stays.
+const WEB_PROMPT = "You check answers to study questions using Google Search. For EACH question use search to find the correct answer from reliable sources (university pages, textbooks, documentation). " +
+  "Reply with exactly one line per question, in order, in this form:\n<number>. <letter, or a short answer if there are no options> | <one sentence reason>\n" +
+  "If reliable sources do not give a clear answer for a question, write: <number>. UNSURE | <why>. Write nothing else.";
+
+async function webCheck(questions) {
+  const sources = [];
+  const out = await runWithFallback({
+    systemText: WEB_PROMPT,
+    parts: [{ text: askedText(questions) }],
+    tools: [{ google_search: {} }], temperature: 0.1,
+    onSources: function (list) { list.forEach(function (x) { if (x.url && !sources.some(function (y) { return y.url === x.url; })) sources.push(x); }); }
+  });
+  const lines = String(out.result || "").split("\n");
+  const results = questions.map(function (q, i) {
+    const line = lines.find(function (l) { return new RegExp("^\\s*" + (i + 1) + "[.)]").test(l); });
+    if (!line) return null;
+    const body = line.replace(/^\s*\d+[.)]\s*/, "");
+    const bar = body.indexOf("|");
+    const head = (bar >= 0 ? body.slice(0, bar) : body).trim(), reason = bar >= 0 ? body.slice(bar + 1).trim() : "";
+    if (/^unsure/i.test(head)) return { unsure: true };
+    if (q.options.length) {
+      const m = /^\(?([A-F])\b/i.exec(head);
+      if (!m) return null;
+      const idx = "ABCDEF".indexOf(m[1].toUpperCase());
+      return idx >= 0 && idx < q.options.length ? { idx: idx, reason: reason } : null;
+    }
+    return { text: head, reason: reason };
+  });
+  return { results: results, sources: sources.slice(0, 4) };
 }
 
 app.post("/api/solve", async function (req, res) {
@@ -2683,10 +2724,28 @@ app.post("/api/solve", async function (req, res) {
     questions = questions.slice(0, MAX_SOLVE_QUESTIONS);
     if (!questions.length) return res.status(400).json({ error: images.length ? "I could not read a question on the screenshot(s). Try a clearer one." : "Send a question first." });
 
+    // The questions may belong to another of the student's courses (the most common cause of "not in your material").
+    // Compare how well each course matches (free, no AI); if another one clearly fits better, use it and say so.
+    let chosen = doc, switchedFrom = "";
+    const others = (Array.isArray(req.body.others) ? req.body.others : []).filter(function (id) { return id && id !== doc.id; }).slice(0, 8);
+    if (others.length) {
+      const own = matchScore(doc, questions);
+      let best = null, bestScore = 0;
+      for (const id of others) {
+        try {
+          const other = await loadDoc(id);
+          if (!other) continue;
+          const sc = matchScore(other, questions);
+          if (sc > bestScore) { bestScore = sc; best = other; }
+        } catch (e) { /* skip a course that cannot be opened */ }
+      }
+      if (best && bestScore >= own * 1.4 && bestScore > 20) { switchedFrom = doc.courseTitle || doc.name; chosen = best; }
+    }
+
     let answers = [], model = "";
     for (let from = 0; from < questions.length; from += SOLVE_GROUP) {
       const group = questions.slice(from, from + SOLVE_GROUP);
-      const first = await solveGroup(doc, group, "", false);
+      const first = await solveGroup(chosen, group, "", false);
       model = first.model;
       // second, wider search for what the first search did not answer from the material
       const weak = [];
@@ -2695,17 +2754,35 @@ app.post("/api/solve", async function (req, res) {
         try {
           const retry = weak.map(function (i) { return group[i]; });
           const ex = await runWithFallback({ systemText: EXPAND_PROMPT, parts: [{ text: askedText(retry) }], schema: EXPAND_SCHEMA, temperature: 0.2 });
-          const second = await solveGroup(doc, retry, String(ex.result.terms || "").slice(0, 600), true);
+          const second = await solveGroup(chosen, retry, String(ex.result.terms || "").slice(0, 600), true);
           weak.forEach(function (i, k) {
             const b = second.answers[k], rank = { material: 3, inferred: 2, general: 1, uncertain: 0 };
             if (rank[b.basis] > rank[first.answers[i].basis]) first.answers[i] = b;
           });
         } catch (e) { console.error("Second search failed:", describe(e)); }
       }
+      // still not answered from the material: check on the web
+      const toCheck = [];
+      first.answers.forEach(function (a, i) { if (a.basis === "general" || a.basis === "uncertain") toCheck.push(i); });
+      if (toCheck.length) {
+        try {
+          const qs = toCheck.map(function (i) { return group[i]; });
+          const web = await webCheck(qs);
+          toCheck.forEach(function (i, k) {
+            const w = web.results[k], a = first.answers[i];
+            if (!w || w.unsure) return;
+            if (a.options.length) {
+              a.optionIndex = w.idx; a.answer = a.options[w.idx];
+            } else if (w.text) { a.answer = w.text; }
+            if (w.reason) a.reason = w.reason;
+            a.basis = "web"; a.confidence = "high"; a.sources = web.sources;
+          });
+        } catch (e) { console.error("Web check failed:", describe(e)); }
+      }
       answers = answers.concat(first.answers);
     }
     console.log("Solve ready from " + model + " (" + answers.length + " question(s)).");
-    res.json({ course: doc.courseTitle || doc.name, answers: answers, model: model });
+    res.json({ course: chosen.courseTitle || chosen.name, courseId: chosen.id, switchedFrom: switchedFrom, answers: answers, model: model });
   } catch (error) {
     console.error("Solve failed:", describe(error), error.details || "");
     const friendly = friendlyError(error);
