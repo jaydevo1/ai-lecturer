@@ -17,10 +17,11 @@ self.addEventListener("fetch", function (event) {
     event.respondWith((async function () {
       try {
         const form = await event.request.formData();
-        const file = form.get("shot");
-        if (file && file.size) {
+        const files = form.getAll("shot").filter(function (f) { return f && f.size; }).slice(0, 10);
+        if (files.length) {
+          await caches.delete(SHARE_CACHE);
           const cache = await caches.open(SHARE_CACHE);
-          await cache.put("shot", new Response(file, { headers: { "Content-Type": file.type || "image/png" } }));
+          for (let i = 0; i < files.length; i++) await cache.put("shot-" + i, new Response(files[i], { headers: { "Content-Type": files[i].type || "image/png" } }));
         }
       } catch (error) { /* open the solver anyway */ }
       return Response.redirect(new URL("./solve.html?shared=1", self.registration.scope).href, 303);
