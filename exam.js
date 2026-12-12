@@ -128,7 +128,6 @@ function selectCourse(card, doc) {
     setup = { docId: id, title: title, topics: topics, prefs: prefs };
     $("setupNote").textContent = "";
     $("startBtn").disabled = false;
-    $("homeLink").href = "outline.html?doc=" + encodeURIComponent(id);
     try { localStorage.setItem("lastDocId", id); } catch (e) { /* fine */ }
   };
   if (wantScope && scoped && scoped.docId === id && scoped.topics && scoped.topics.length) { finish(scoped.title, scoped.topics); return; }
@@ -139,26 +138,80 @@ function selectCourse(card, doc) {
   }).catch(function () { $("setupNote").textContent = "Could not open this course. Try again."; });
 }
 
+function addCourseCard(doc, name) {
+  const c = el("button", "ex-course-card");
+  c.type = "button";
+  c.append(el("strong", "", name), el("span", "", doc.pages ? doc.pages + " page" + (doc.pages === 1 ? "" : "s") : "Ready"));
+  c.addEventListener("click", function () { selectCourse(c, doc); });
+  $("courseList").append(c);
+  return c;
+}
+
 async function initSetup() {
   let docs = await loadCourses();
   if (wantScope && scoped && scoped.docId) {
     const own = docs.find(function (d) { return d.docId === scoped.docId; });
     docs = [own || { docId: scoped.docId, courseTitle: scoped.title, name: scoped.title }];
   }
-  const list = $("courseList");
-  if (!docs.length) { $("noCourse").hidden = false; return; }
+  $("uploadMore").hidden = false;
+  if (!docs.length) { $("noCourse").hidden = false; $("uploadMore").hidden = true; return; }
   docs.forEach(function (doc) {
-    const c = el("button", "ex-course-card");
-    c.type = "button";
-    const name = (wantScope && scoped && scoped.docId === doc.docId) ? scoped.title : (doc.courseTitle || doc.name);
-    c.append(el("strong", "", name), el("span", "", doc.pages ? doc.pages + " page" + (doc.pages === 1 ? "" : "s") : "Ready"));
-    c.addEventListener("click", function () { selectCourse(c, doc); });
-    list.append(c);
+    addCourseCard(doc, (wantScope && scoped && scoped.docId === doc.docId) ? scoped.title : (doc.courseTitle || doc.name));
   });
+  const list = $("courseList");
   let last = ""; try { last = localStorage.getItem("lastDocId") || ""; } catch (e) { /* fine */ }
   const first = docs.length === 1 ? 0 : Math.max(0, docs.findIndex(function (d) { return d.docId === last; }));
   if (docs.length === 1 || (wantScope && scoped)) list.children[first].click();
 }
+
+/* ---------- upload here: the course shows grey while it is prepared in the background ---------- */
+const MAX_BYTES = 14 * 1024 * 1024, MAX_IMAGES = 6;
+function readB64(file) {
+  return new Promise(function (resolve, reject) {
+    const r = new FileReader();
+    r.onload = function () { resolve(String(r.result).split(",")[1] || ""); };
+    r.onerror = function () { reject(new Error("Could not read " + file.name)); };
+    r.readAsDataURL(file);
+  });
+}
+async function uploadHere(files) {
+  const note = $("uploadNote");
+  const isPdf = function (f) { return f.type === "application/pdf" || /\.pdf$/i.test(f.name); };
+  const isImg = function (f) { return /^image\/(png|jpeg|webp)$/.test(f.type); };
+  if (files.reduce(function (s, f) { return s + f.size; }, 0) > MAX_BYTES) { note.textContent = "These files are too big (limit about 14 MB in total)."; return; }
+  if (!((files.length === 1 && isPdf(files[0])) || (files.every(isImg) && files.length <= MAX_IMAGES))) {
+    note.textContent = "Choose ONE PDF, or up to " + MAX_IMAGES + " photos (PNG, JPG, WEBP). Do not mix them."; return;
+  }
+  note.textContent = "";
+  $("noCourse").hidden = true; $("uploadMore").hidden = false;
+  const label = files[0].name.replace(/\.[^.]+$/, "");
+  const card = el("button", "ex-course-card is-wait");
+  card.type = "button"; card.disabled = true;
+  card.append(el("strong", "", label), el("span", "", "Preparing your course in the background... you can wait here"));
+  $("courseList").append(card);
+  try {
+    const payload = [];
+    for (const f of files) payload.push({ name: f.name, mimeType: isPdf(f) ? "application/pdf" : f.type, data: await readB64(f) });
+    const result = await postJson("/api/upload", { files: payload });
+    try { rememberDoc(result.docId); } catch (e) { /* fine */ }
+    if (window.trackEvent) window.trackEvent("upload");
+    const doc = { docId: result.docId, courseTitle: result.courseTitle || label, name: label };
+    card.classList.remove("is-wait"); card.disabled = false;
+    card.replaceChildren(el("strong", "", doc.courseTitle), el("span", "", "Ready. Tap to choose it"));
+    card.addEventListener("click", function () { selectCourse(card, doc); });
+  } catch (error) {
+    console.error(error);
+    card.remove();
+    note.textContent = "Could not prepare that file: " + error.message;
+    if (!$("courseList").children.length) $("noCourse").hidden = false;
+  }
+}
+document.querySelectorAll(".ex-file").forEach(function (inp) {
+  inp.addEventListener("change", function () {
+    const files = Array.from(inp.files); inp.value = "";
+    if (files.length) uploadHere(files);
+  });
+});
 
 function refreshModeCards() {
   document.querySelectorAll(".ex-mode").forEach(function (m) { m.classList.toggle("is-on", m.dataset.mode === pick); });

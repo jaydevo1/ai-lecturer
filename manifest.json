@@ -1,0 +1,21 @@
+{
+  "name": "Noveda - Your AI lecturer",
+  "short_name": "Noveda",
+  "description": "Learn from your own course material with an AI lecturer, practise exams and get study help.",
+  "start_url": "./generate.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f7fb",
+  "theme_color": "#4f63e6",
+  "icons": [
+    { "src": "images/noveda-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "images/noveda-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "images/noveda-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "share_target": {
+    "action": "./solve-share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": { "title": "title", "text": "text", "files": [ { "name": "shot", "accept": ["image/png", "image/jpeg", "image/webp"] } ] }
+  }
+}

@@ -2544,6 +2544,150 @@ app.post("/api/ask", async function (req, res) {
 
 
 /* ---------------------------------------------------------
+   14b2. TMA HELPER  (POST /api/solve)
+   The student sends a question (typed/read from the page, or a screenshot) and picks a course they uploaded.
+   1) a screenshot is first read into text (what is asked, the options)   2) we find the most matching parts
+   of THEIR course material   3) the AI answers ONLY from those parts and says where it found it.
+   It is a study helper: the answer comes with the reason and the place in the course material.
+   --------------------------------------------------------- */
+const READ_SHOT_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    questions: {
+      type: "ARRAY",
+      items: { type: "OBJECT", properties: { question: { type: "STRING" }, options: { type: "ARRAY", items: { type: "STRING" } } }, required: ["question", "options"] }
+    }
+  },
+  required: ["questions"]
+};
+const READ_SHOT_PROMPT = "You read a screenshot of a course exercise or assignment. Copy EVERY question that is fully visible, exactly as written (at most 5). For multiple-choice questions copy each option text without its letter. For fill-in-the-gap or written questions leave options empty. Copy only what you can see. Never answer the questions.";
+
+const SOLVE_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    answers: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          question:    { type: "STRING" },
+          answer:      { type: "STRING" },
+          optionIndex: { type: "INTEGER" },
+          reason:      { type: "STRING" },
+          sourceQuote: { type: "STRING" },
+          found:       { type: "BOOLEAN" }
+        },
+        required: ["question", "answer", "optionIndex", "reason", "sourceQuote", "found"]
+      }
+    }
+  },
+  required: ["answers"]
+};
+const SOLVE_PROMPT = `
+You are a study helper. A student is practising questions from their own course. You get the questions and extracts from THEIR course material.
+- Answer ONLY from the extracts. If the extracts do not contain the answer, set found=false, say so in the reason, and give your best short answer labelled as general knowledge in the reason.
+- For a multiple-choice question, optionIndex is the position (starting at 0) of the correct option, and answer is that option's text. For any other question optionIndex is -1 and answer is a short answer (a word, a phrase or one sentence).
+- reason: one or two plain sentences saying WHY, so the student learns it.
+- sourceQuote: copy one short sentence (at most 200 characters) EXACTLY from the extracts that supports the answer. Empty if found=false.
+- One entry per question, in the same order.
+`;
+
+function normWords(t) { return String(t || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(function (w) { return w.length > 2; }); }
+const SOLVE_STOP = new Set("the and for are was were that this with which what when where from have has not but all any can will its their they them than then into out one two also following statement true false option answer question correct".split(" "));
+
+// cuts the course into chunks, scores them against the question, returns the best ones with their place
+function findPassages(doc, questionText, maxChars) {
+  const text = doc.text || "";
+  const words = Array.from(new Set(normWords(questionText).filter(function (w) { return !SOLVE_STOP.has(w); })));
+  if (!words.length) return [];
+  const size = 1400, step = 1000, chunks = [];
+  for (let start = 0; start < text.length; start += step) chunks.push({ start: start, text: text.slice(start, start + size) });
+  chunks.forEach(function (c) {
+    const set = new Set(normWords(c.text));
+    let score = 0;
+    words.forEach(function (w) { if (set.has(w)) score += w.length > 6 ? 2 : 1; });
+    c.score = score / Math.sqrt(words.length);
+  });
+  chunks.sort(function (a, b) { return b.score - a.score; });
+  const picked = [];
+  let used = 0;
+  for (const c of chunks) {
+    if (c.score <= 0 || picked.length >= 6 || used + c.text.length > maxChars) break;
+    if (picked.some(function (p) { return Math.abs(p.start - c.start) < size; })) continue;
+    picked.push(c); used += c.text.length;
+  }
+  return picked.map(function (c) {
+    let heading = "";
+    (doc.items || []).forEach(function (i) { if (i.start <= c.start && i.title) heading = i.title; });
+    const page = doc.pages && text.length ? Math.min(doc.pages, Math.floor((c.start / text.length) * doc.pages) + 1) : null;
+    return { start: c.start, text: c.text, heading: heading, page: page };
+  });
+}
+
+app.post("/api/solve", async function (req, res) {
+  try {
+    const doc = await loadDoc(req.body.docId);
+    if (!doc) return res.status(404).json({ error: "Choose one of your courses first." });
+
+    let questions = [];
+    const typed = String(req.body.text || "").trim().slice(0, 3000);
+    const image = req.body.image && typeof req.body.image.data === "string" ? req.body.image : null;
+
+    if (image) {
+      if (!/^image\/(png|jpeg|webp)$/.test(String(image.mimeType))) return res.status(400).json({ error: "Please send a PNG, JPG or WEBP screenshot." });
+      if (image.data.length > 9 * 1024 * 1024) return res.status(400).json({ error: "That screenshot is too big." });
+      const read = await runWithFallback({
+        systemText: READ_SHOT_PROMPT,
+        parts: [{ text: "Read the questions on this screenshot." }, { inlineData: { mimeType: image.mimeType, data: image.data } }],
+        schema: READ_SHOT_SCHEMA, temperature: 0.1
+      });
+      questions = (read.result.questions || []).slice(0, 5).map(function (q) {
+        return { question: String(q.question || "").trim(), options: (q.options || []).map(function (o) { return String(o).trim(); }).filter(Boolean).slice(0, 6) };
+      }).filter(function (q) { return q.question; });
+    } else if (typed) {
+      questions = [{ question: typed, options: [] }];
+    }
+    if (!questions.length) return res.status(400).json({ error: image ? "I could not read a question on that screenshot. Try a clearer one." : "Send a question first." });
+
+    const all = questions.map(function (q) { return q.question + " " + q.options.join(" "); }).join(" ");
+    const passages = findPassages(doc, all, 9000);
+    const extracts = passages.map(function (p, i) { return "[" + (i + 1) + "] " + p.text; }).join("\n\n");
+    const asked = questions.map(function (q, i) {
+      return (i + 1) + ". " + q.question + (q.options.length ? "\n" + q.options.map(function (o, k) { return "   " + "ABCDEF"[k] + ". " + o; }).join("\n") : "");
+    }).join("\n\n");
+
+    const out = await runWithFallback({
+      systemText: SOLVE_PROMPT,
+      parts: [{ text: 'Extracts from the course material:\n"""\n' + (extracts || "(nothing matched)") + '\n"""\n\nQuestions:\n' + asked }],
+      schema: SOLVE_SCHEMA, temperature: 0.2
+    });
+
+    const flat = function (t) { return String(t || "").toLowerCase().replace(/\s+/g, " ").trim(); };
+    const answers = (out.result.answers || []).slice(0, questions.length).map(function (a, i) {
+      const q = questions[i] || { question: a.question, options: [] };
+      let idx = Number.isInteger(a.optionIndex) ? a.optionIndex : -1;
+      if (!q.options.length || idx < 0 || idx >= q.options.length) idx = -1;
+      // the quote must really be in the material, otherwise we do not show it
+      const quote = String(a.sourceQuote || "").trim();
+      const src = quote ? passages.find(function (p) { return flat(p.text).includes(flat(quote)); }) : null;
+      return {
+        question: q.question, options: q.options, optionIndex: idx,
+        answer: String(a.answer || "").trim(), reason: String(a.reason || "").trim(),
+        found: Boolean(a.found) && Boolean(src),
+        source: src ? { quote: quote, heading: src.heading, page: src.page } : null
+      };
+    });
+    console.log("Solve ready from " + out.model + " (" + answers.length + " question(s)).");
+    res.json({ course: doc.courseTitle || doc.name, answers: answers, model: out.model });
+  } catch (error) {
+    console.error("Solve failed:", describe(error), error.details || "");
+    const friendly = friendlyError(error);
+    res.status(friendly.code).json({ error: friendly.message });
+  }
+});
+
+
+/* ---------------------------------------------------------
    14c. QUIZ  (POST /api/quiz)
    Makes multiple-choice and true/false questions from the lesson material.
    They are marked in the browser (free, instant). Only making the quiz costs

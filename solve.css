@@ -1,0 +1,31 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--page); color: var(--ink); }
+/* TMA helper page. Uses theme.css colours. Phone first. */
+.sv { max-width: 680px; margin: 0 auto; padding: 18px 16px 110px; display: flex; flex-direction: column; gap: 14px; }
+.sv h1 { margin: 0; font-size: 1.5rem; }
+.sv h2 { margin: 0 0 8px; font-size: 1.05rem; }
+.sv-sub, .sv-note, .sv-foot { margin: 0; color: var(--muted); line-height: 1.45; font-size: 0.92rem; }
+.sv-note { min-height: 1.2em; }
+.sv-step { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.sv-input { width: 100%; font: inherit; padding: 12px; border: 2px solid var(--line); border-radius: 12px; background: var(--card2); color: var(--ink); }
+.sv-input:focus { outline: none; border-color: var(--accent); }
+.sv-btn { font: inherit; font-weight: 600; padding: 12px 18px; min-height: 46px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.sv-btn:disabled { opacity: 0.5; cursor: wait; }
+.sv-primary { background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #fff; border: 0; }
+.sv-link { color: var(--accent); font-weight: 600; }
+.sv-shot { position: relative; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card2); }
+.sv-shot img { display: block; width: 100%; max-height: 280px; object-fit: contain; }
+.sv-x { position: absolute; top: 8px; right: 8px; font: inherit; font-size: 0.8rem; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+[hidden] { display: none !important; }
+.sv-ans { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px; }
+.sv-q { margin: 0; line-height: 1.5; font-weight: 600; }
+.sv-opts { display: flex; flex-direction: column; gap: 6px; }
+.sv-opt { padding: 10px 12px; border: 2px solid var(--line); border-radius: 12px; display: flex; gap: 8px; background: var(--card2); }
+.sv-opt b { color: var(--muted); }
+.sv-opt.is-right { border-color: var(--good); background: var(--good-bg); }
+.sv-opt.is-right b { color: var(--good); }
+.sv-answer { padding: 10px 12px; border-radius: 12px; background: var(--good-bg); border: 2px solid var(--good); font-weight: 700; }
+.sv-reason { margin: 0; line-height: 1.5; }
+.sv-src { border-left: 3px solid var(--accent); padding: 6px 10px; background: var(--card2); border-radius: 0 10px 10px 0; font-size: 0.88rem; line-height: 1.45; }
+.sv-src small { display: block; color: var(--muted); margin-bottom: 2px; font-weight: 600; }
+.sv-warn { color: var(--bad); font-size: 0.88rem; margin: 0; }

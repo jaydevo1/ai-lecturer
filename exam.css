@@ -117,3 +117,9 @@ body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: va
 .ex-left .ex-exit { width: 100%; }
 body.in-exam .shell-top, body.in-exam .shell-nav { display: none; }
 body.in-exam { padding-bottom: 0; }
+
+.ex-course-card.is-wait { opacity: 0.55; background: var(--card2); border-style: dashed; cursor: wait; }
+.ex-course-card.is-wait span::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: exspin 0.8s linear infinite; vertical-align: -1px; }
+@keyframes exspin { to { transform: rotate(360deg); } }
+.ex-upload { cursor: pointer; }
+.ex-upload-more { align-self: flex-start; font-size: 0.9rem; min-height: 40px; padding: 8px 14px; }

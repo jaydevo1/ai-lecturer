@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TMA helper | Noveda</title>
+  <link rel="icon" type="image/svg+xml" href="images/noveda-icon.svg">
+  <link rel="apple-touch-icon" href="images/noveda-180.png">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="solve.css">
+  <script src="theme.js"></script>
+</head>
+<body data-nav="exam">
+  <main class="sv">
+    <h1>TMA helper</h1>
+    <p class="sv-sub">Share a screenshot of a question, or type it. You get the answer, the reason, and where it is in <strong>your</strong> course material.</p>
+
+    <section class="sv-step">
+      <h2>1. Your course</h2>
+      <select id="course" class="sv-input"></select>
+      <p class="sv-note" id="courseNote"></p>
+      <a class="sv-link" href="exam.html" id="uploadLink" hidden>Upload your course material first</a>
+    </section>
+
+    <section class="sv-step">
+      <h2>2. The question</h2>
+      <div class="sv-shot" id="shotBox" hidden><img id="shotImg" alt="Your screenshot"><button class="sv-x" id="shotClear" type="button">Remove</button></div>
+      <label class="sv-btn" id="pickBtn">Choose a screenshot<input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden></label>
+      <textarea id="typed" class="sv-input" rows="4" maxlength="3000" placeholder="Or type / paste the question here (with its options)"></textarea>
+      <button class="sv-btn sv-primary" id="solveBtn" type="button">Get the answer</button>
+      <p class="sv-note" id="status"></p>
+    </section>
+
+    <section id="results"></section>
+    <p class="sv-foot">A study helper, built from your own material. Check the source it shows, and learn why, not only what.</p>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="track.js"></script>
+  <script src="common.js"></script>
+  <script src="solve.js"></script>
+</body>
+</html>

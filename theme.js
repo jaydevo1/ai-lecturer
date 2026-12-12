@@ -23,6 +23,13 @@
   function svg(name) {
     return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + "</svg>";
   }
+
+  /* ---- installable app (PWA): manifest + service worker (sw.js also receives screenshots shared from the phone) ---- */
+  try {
+    var mf = document.createElement("link"); mf.rel = "manifest"; mf.href = "manifest.json"; document.head.appendChild(mf);
+    var tc = document.createElement("meta"); tc.name = "theme-color"; tc.content = "#4f63e6"; document.head.appendChild(tc);
+    if ("serviceWorker" in navigator && location.protocol !== "file:") window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () { /* fine */ }); });
+  } catch (e) { /* fine */ }
   function lastDoc() { try { return localStorage.getItem("lastDocId") || ""; } catch (e) { return ""; } }
   function hasLesson() { try { return !!sessionStorage.getItem("currentLesson"); } catch (e) { return false; } }
   function session() { try { return typeof getSession === "function" ? getSession() : null; } catch (e) { return null; } }

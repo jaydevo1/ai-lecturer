@@ -20,10 +20,12 @@
     <section id="courseStep">
       <h2>1. Choose your course</h2>
       <div class="ex-courses" id="courseList"></div>
+      <label class="ex-btn ex-upload ex-upload-more" id="uploadMore" hidden>+ Upload another course<input type="file" class="ex-file" accept=".pdf,application/pdf,image/png,image/jpeg,image/webp" multiple hidden></label>
+      <p class="ex-note" id="uploadNote"></p>
       <div class="ex-empty" id="noCourse" hidden>
         <strong>No course yet</strong>
         <span>Upload your course material first. Noveda reads it, then builds exams from it.</span>
-        <a class="ex-btn ex-primary" href="generate.html">Upload course material</a>
+        <label class="ex-btn ex-primary ex-upload">Upload course material<input type="file" class="ex-file" accept=".pdf,application/pdf,image/png,image/jpeg,image/webp" multiple hidden></label>
       </div>
     </section>
 
@@ -43,6 +45,7 @@
       <p class="ex-note" id="setupNote"></p>
       <button class="ex-btn ex-primary" id="startBtn" type="button">Start exam</button>
     </section>
+    <a class="ex-link" href="solve.html">Stuck on a TMA question? Open the TMA helper</a>
   </main>
 
   <!-- 2. THE EXAM -->
@@ -97,7 +100,6 @@
     <div id="missedList"></div>
     <div class="ex-actions">
       <button class="ex-btn ex-primary" id="againBtn" type="button">Take another exam</button>
-      <a class="ex-btn" id="homeLink" href="outline.html">Back to contents</a>
     </div>
   </main>
 
