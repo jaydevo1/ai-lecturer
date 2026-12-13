@@ -2633,7 +2633,15 @@ async function solveGroup(doc, questions, extra, wide) {
     parts: [{ text: 'Extracts from the course material:\n"""\n' + (extracts || "(nothing matched)") + '\n"""\n\nQuestions:\n' + askedText(questions) }],
     schema: SOLVE_SCHEMA, temperature: 0.1
   });
-  const flat = function (t) { return String(t || "").toLowerCase().replace(/[\s­]+/g, " ").replace(/- /g, "-").trim(); };
+  const flat = function (t) { return String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); };
+  // the quote counts when it is in the extract, ignoring punctuation and spacing, or when almost all its words are there
+  const quoteIn = function (text, quote) {
+    const t = flat(text), q = flat(quote);
+    if (!q) return false;
+    if (t.includes(q)) return true;
+    const words = q.split(" "), set = new Set(t.split(" "));
+    return words.length >= 4 && words.filter(function (w) { return set.has(w); }).length / words.length >= 0.85;
+  };
   const answers = questions.map(function (q, i) {
     const a = (out.result.answers || [])[i] || {};
     let idx = Number.isInteger(a.optionIndex) ? a.optionIndex : -1;
