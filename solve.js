@@ -13,11 +13,11 @@ let shots = [];               // [{ mimeType, data, url, key }]   key = its plac
 const QUEUE = "noveda-shared-shot";
 
 const BASIS = {
-  material:  { label: "From your material", cls: "b-material", tag: "material" },
-  inferred:  { label: "Based on your material", cls: "b-inferred", tag: "material" },
-  web:       { label: "Not in your material. Confirmed online", cls: "b-web", tag: "online" },
-  general:   { label: "Not in your material", cls: "b-general", tag: "outside" },
-  uncertain: { label: "Best guess", cls: "b-uncertain", tag: "guess" }
+  material:  { label: "From your material", cls: "b-material", chip: "c-green", tag: "material" },
+  inferred:  { label: "Based on your material", cls: "b-inferred", chip: "c-green", tag: "material" },
+  web:       { label: "Could not find this in your material. Confirmed online", cls: "b-web", chip: "c-orange", tag: "online" },
+  general:   { label: "Could not find this in your material. Answered from general knowledge", cls: "b-general", chip: "c-orange", tag: "outside" },
+  uncertain: { label: "Could not find this in your material. Best guess", cls: "b-uncertain", chip: "c-orange c-dash", tag: "guess" }
 };
 
 /* ---------- courses ---------- */
@@ -156,14 +156,14 @@ function render(answers) {
   const parts = [];
   if (count.material) parts.push(count.material + " from your material");
   if (count.online) parts.push(count.online + " confirmed online");
-  if (count.outside) parts.push(count.outside + " outside your material");
+  if (count.outside) parts.push(count.outside + " from general knowledge");
   if (count.guess) parts.push(count.guess + " best guess");
   const wrong = (count.outside || 0) + (count.guess || 0) + (count.online || 0);
-  $("status").textContent += (parts.length ? " " + parts.join(", ") + "." : "") + (wrong >= Math.ceil(answers.length / 2) && answers.length >= 3 ? " Many are not in this course. Check that you chose the right course." : "");
+  $("status").textContent += (parts.length ? " " + parts.join(", ") + "." : "") + (wrong >= Math.ceil(answers.length / 2) && answers.length >= 3 ? " Many were not found in this course. Check that you chose the right course." : "");
   answers.forEach(function (a, i) {
     const b = BASIS[a.basis] || BASIS.uncertain;
-    const chip = el("button", "sv-chip " + b.cls); chip.type = "button";
-    chip.append(el("span", "", (i + 1) + " \u00b7 " + shortAnswer(a)), el("small", "", b.tag));
+    const chip = el("button", "sv-chip " + b.chip); chip.type = "button";
+    chip.append(el("span", "", (i + 1) + " \u00b7 " + shortAnswer(a)));
     glance.append(chip);
 
     const card = el("details", "sv-ans"); card.id = "ans" + i;

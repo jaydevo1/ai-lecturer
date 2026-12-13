@@ -55,3 +55,10 @@ details.sv-ans > summary::-webkit-details-marker { display: none; }
 .sv-badge.b-general { color: #6b5a2a; border-color: #d9c28a; background: rgba(217,194,138,0.16); }
 .sv-chip.b-web { border-color: #1d9c88; }
 .sv-web a { display: block; color: var(--accent); font-weight: 600; word-break: break-word; margin-top: 2px; }
+
+/* chips: only a coloured border. green = found in your material, orange = found elsewhere */
+.sv-chip.c-green { border-color: var(--good); background: var(--good-bg); }
+.sv-chip.c-orange { border-color: #e08a1e; background: rgba(224,138,30,0.10); }
+.sv-chip.c-dash { border-style: dashed; }
+.sv-chip small { display: none; }
+.sv-badge.b-web, .sv-badge.b-general, .sv-badge.b-uncertain { color: #b36a0a; border-color: #e08a1e; background: rgba(224,138,30,0.10); border-radius: 12px; }
