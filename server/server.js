@@ -2747,20 +2747,6 @@ app.post("/api/solve", async function (req, res) {
       const group = questions.slice(from, from + SOLVE_GROUP);
       const first = await solveGroup(chosen, group, "", false);
       model = first.model;
-      // second, wider search for what the first search did not answer from the material
-      const weak = [];
-      first.answers.forEach(function (a, i) { if (a.basis === "general" || a.basis === "uncertain") weak.push(i); });
-      if (weak.length) {
-        try {
-          const retry = weak.map(function (i) { return group[i]; });
-          const ex = await runWithFallback({ systemText: EXPAND_PROMPT, parts: [{ text: askedText(retry) }], schema: EXPAND_SCHEMA, temperature: 0.2 });
-          const second = await solveGroup(chosen, retry, String(ex.result.terms || "").slice(0, 600), true);
-          weak.forEach(function (i, k) {
-            const b = second.answers[k], rank = { material: 3, inferred: 2, general: 1, uncertain: 0 };
-            if (rank[b.basis] > rank[first.answers[i].basis]) first.answers[i] = b;
-          });
-        } catch (e) { console.error("Second search failed:", describe(e)); }
-      }
       // still not answered from the material: check on the web
       const toCheck = [];
       first.answers.forEach(function (a, i) { if (a.basis === "general" || a.basis === "uncertain") toCheck.push(i); });
@@ -2786,7 +2772,9 @@ app.post("/api/solve", async function (req, res) {
   } catch (error) {
     console.error("Solve failed:", describe(error), error.details || "");
     const friendly = friendlyError(error);
-    res.status(friendly.code).json({ error: friendly.message });
+    // show Google's codes (429 = limit used up, 503 = busy, 400 = rejected) so a problem can be told apart at a glance
+    const codes = (error.failures || []).map(function (f) { return f.status || f.kind || "?"; });
+    res.status(friendly.code).json({ error: friendly.message + (codes.length ? " (Google codes: " + codes.join(", ") + ")" : "") });
   }
 });
 
