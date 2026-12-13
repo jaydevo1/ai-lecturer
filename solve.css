@@ -62,3 +62,6 @@ details.sv-ans > summary::-webkit-details-marker { display: none; }
 .sv-chip.c-dash { border-style: dashed; }
 .sv-chip small { display: none; }
 .sv-badge.b-web, .sv-badge.b-general, .sv-badge.b-uncertain { color: #b36a0a; border-color: #e08a1e; background: rgba(224,138,30,0.10); border-radius: 12px; }
+
+#uploadBtn { align-self: flex-start; font-size: 0.9rem; min-height: 40px; padding: 8px 14px; cursor: pointer; }
+#uploadBtn.is-wait { opacity: 0.55; pointer-events: none; }

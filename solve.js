@@ -43,18 +43,57 @@ async function loadCourses() {
   } catch (e) { console.error(e); }
   return docs;
 }
+function addCourseOption(d, select) {
+  const o = el("option", "", d.courseTitle || d.name); o.value = d.docId;
+  $("course").append(o);
+  if (select) $("course").value = d.docId;
+}
 const coursesReady = (async function () {
   const docs = await loadCourses();
   const sel = $("course");
-  if (!docs.length) { sel.hidden = true; $("uploadLink").hidden = false; $("courseNote").textContent = "No course yet."; return false; }
+  if (!docs.length) { sel.hidden = true; $("courseNote").textContent = "No course yet. Upload your course below."; return false; }
   let last = ""; try { last = localStorage.getItem("lastDocId") || ""; } catch (e) { /* fine */ }
-  docs.forEach(function (d) {
-    const o = el("option", "", d.courseTitle || d.name); o.value = d.docId;
-    if (d.docId === last) o.selected = true;
-    sel.append(o);
-  });
+  docs.forEach(function (d) { addCourseOption(d, d.docId === last); });
   return true;
 })();
+
+/* ---------- upload a course here (same as the Exam page) ---------- */
+const MAX_BYTES = 14 * 1024 * 1024, MAX_IMAGES = 6;
+function readB64(file) {
+  return new Promise(function (resolve, reject) {
+    const r = new FileReader();
+    r.onload = function () { resolve(String(r.result).split(",")[1] || ""); };
+    r.onerror = function () { reject(new Error("Could not read " + file.name)); };
+    r.readAsDataURL(file);
+  });
+}
+async function uploadCourse(files) {
+  const note = $("uploadNote");
+  const isPdf = function (f) { return f.type === "application/pdf" || /\.pdf$/i.test(f.name); };
+  const isImg = function (f) { return /^image\/(png|jpeg|webp)$/.test(f.type); };
+  if (files.reduce(function (s, f) { return s + f.size; }, 0) > MAX_BYTES) { note.textContent = "These files are too big (limit about 14 MB in total)."; return; }
+  if (!((files.length === 1 && isPdf(files[0])) || (files.every(isImg) && files.length <= MAX_IMAGES))) {
+    note.textContent = "Choose ONE PDF, or up to " + MAX_IMAGES + " photos (PNG, JPG, WEBP). Do not mix them."; return;
+  }
+  const label = files[0].name.replace(/\.[^.]+$/, "");
+  $("uploadBtn").classList.add("is-wait");
+  note.textContent = "Preparing \u201C" + label + "\u201D in the background... you can wait here.";
+  try {
+    const payload = [];
+    for (const f of files) payload.push({ name: f.name, mimeType: isPdf(f) ? "application/pdf" : f.type, data: await readB64(f) });
+    const result = await postJson("/api/upload", { files: payload });
+    try { rememberDoc(result.docId); } catch (e) { /* fine */ }
+    if (window.trackEvent) window.trackEvent("upload");
+    $("course").hidden = false;
+    addCourseOption({ docId: result.docId, courseTitle: result.courseTitle || label }, true);
+    try { localStorage.setItem("lastDocId", result.docId); } catch (e) { /* fine */ }
+    note.textContent = "Ready. \u201C" + (result.courseTitle || label) + "\u201D is chosen.";
+  } catch (error) {
+    console.error(error);
+    note.textContent = "Could not prepare that file: " + error.message;
+  } finally { $("uploadBtn").classList.remove("is-wait"); }
+}
+$("courseFile").addEventListener("change", function () { const fs = Array.from($("courseFile").files); $("courseFile").value = ""; if (fs.length) uploadCourse(fs); });
 
 /* ---------- the screenshots ---------- */
 function drawThumbs() {

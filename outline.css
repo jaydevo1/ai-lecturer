@@ -154,3 +154,8 @@ select[hidden] { display: none; }
 .sum-actions { display: flex; gap: 8px; flex: 0 0 100%; padding-left: 22px; }
 .sum-actions .btn.mini { margin-left: 0; white-space: nowrap; }
 .unit-card > summary .meta { white-space: normal; }
+
+/* "How should it teach?" is a card now */
+.prefs-card { padding: 14px; margin-bottom: 14px; }
+.prefs-card h2 { margin: 0 0 10px; font-size: 1.05rem; }
+.prefs-card .prefs { margin-bottom: 0; }

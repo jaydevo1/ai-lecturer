@@ -116,3 +116,8 @@ summary::before { color: var(--accent); }
   .shell-nav a:hover { background: var(--card2); }
   .busy-bar { bottom: 16px; left: 226px; }
 }
+
+/* TMA helper card at the bottom of the home page */
+.tma-card { display: flex; align-items: center; gap: 12px; padding: 16px; margin-top: 16px; text-decoration: none; color: var(--ink); font-weight: 700; }
+.tma-card svg { flex: none; color: var(--accent); }
+.tma-card small { display: block; font-weight: 400; color: var(--muted); }

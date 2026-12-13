@@ -24,21 +24,15 @@
       <span>Continue where you stopped<small>Open your last course</small></span>
     </a>
 
-    <!-- TMA helper: its own card on the home page -->
-    <a class="continue-card" href="solve.html">
-      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M9 10l2 2 4-4"/></svg>
-      <span>TMA helper<small>Screenshot your TMA questions and get the answers from your course</small></span>
-    </a>
-
     <!-- Material uploaded before: tap one to go straight to its contents (generate.js fills this in) -->
     <section class="card" id="savedCard" hidden>
-      <h2>Your saved material</h2>
+      <h2>Your courses</h2>
       <p class="hint">Pick up where you left off. No need to upload again.</p>
       <ul class="saved-list" id="savedList"></ul>
     </section>
 
-    <!-- How should the lecturer teach? (remembered for next time) -->
-    <section class="card">
+    <!-- Teaching choices now live on the course page. Kept hidden here because the page code reads the saved choices. -->
+    <section class="card" hidden style="display:none" aria-hidden="true">
       <h2>How should it teach?</h2>
       <div class="row">
         <div class="field">
@@ -92,6 +86,12 @@
         <p class="status" id="statusMsg"></p>
       </form>
     </section>
+
+    <!-- TMA helper: its own card on the home page -->
+    <a class="card tma-card" href="solve.html">
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M9 10l2 2 4-4"/></svg>
+      <span>TMA helper<small>Screenshot your TMA questions and get the answers from your course</small></span>
+    </a>
   </main>
 
   <script src="config.js"></script>
