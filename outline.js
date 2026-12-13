@@ -140,7 +140,7 @@ function openExamCards(title, nodes) {
 }
 
 function cardsButtonFor(title, nodes) {
-  const button = makeEl("button", "btn secondary mini", "Exam cards");
+  const button = makeEl("button", "btn secondary mini", "Summary cards");
   button.type = "button";
   button.addEventListener("click", function (event) {
     event.preventDefault();

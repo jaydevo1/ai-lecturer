@@ -110,7 +110,7 @@ app.use("/api", function (req, res, next) {
 
 // ---- Gate 2: a daily limit per visitor on the routes that use Gemini ----
 const usageToday = new Map();   // visitor address -> { day, count }
-app.use(["/api/lesson", "/api/ask", "/api/quiz", "/api/cards", "/api/upload"], function (req, res, next) {
+app.use(["/api/lesson", "/api/ask", "/api/quiz", "/api/cards", "/api/methods", "/api/upload"], function (req, res, next) {
   if (req.method !== "POST") return next();
   const day = new Date().toISOString().slice(0, 10);
   if (usageToday.size > 2000) usageToday.clear();             // keep memory small
@@ -3421,6 +3421,127 @@ app.post("/api/cards", async function (req, res) {
     res.json(Object.assign({}, pack, { model: got.model, cached: false }));
   } catch (error) {
     console.error("Cards failed:", describe(error), error.details || "");
+    const friendly = friendlyError(error);
+    res.status(friendly.code).json({ error: friendly.message });
+  }
+});
+
+/* ---------------------------------------------------------
+   14e. METHOD CARDS  (POST /api/methods)
+   For maths, physics and other calculation courses: each card is ONE method with
+   "use it when", the formula, the steps and a worked example. Worked examples are
+   checked by arithmetic here (safeNumber), not trusted from the AI.
+   --------------------------------------------------------- */
+const METHODS_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    methods: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          name:      { type: "STRING" },
+          whenToUse: { type: "STRING" },
+          formula:   { type: "STRING" },
+          steps:     { type: "ARRAY", items: { type: "STRING" } },
+          example: {
+            type: "OBJECT",
+            properties: {
+              question:   { type: "STRING" },
+              working:    { type: "ARRAY", items: { type: "STRING" } },
+              resultText: { type: "STRING" },
+              check:      { type: "STRING" }
+            },
+            required: ["question", "working", "resultText", "check"]
+          }
+        },
+        required: ["name", "whenToUse", "formula", "steps", "example"]
+      }
+    }
+  },
+  required: ["methods"]
+};
+const METHODS_PROMPT = `
+You make METHOD CARDS for a university student who must SOLVE problems in an exam (maths, physics, chemistry, statistics, accounting calculations).
+A method card teaches ONE way of solving a type of problem, so the student knows which method to pick and how to carry it out.
+Use ONLY methods that the study material teaches or clearly uses. Skip definitions, history and anything that is not a way of solving a problem. If the material has no calculation methods, return an empty list.
+For each method:
+- name: short, in the course's own words (for example "Integration by parts", "Volume of revolution about the x-axis").
+- whenToUse: one or two plain sentences telling the student how to RECOGNISE a question that needs this method (the clue words or the shape of the problem).
+- formula: the key formula or rule in LaTeX between single dollar signs, for example $V=\\pi\\int_a^b y^2\\,dx$. One formula only (or two joined by a comma).
+- steps: 3 to 6 short imperative steps in the order to do them. Write any maths in a step between single dollar signs, for example $y^2$.
+- example: ONE worked example. Use the material's own solved example when it has one (same numbers); otherwise make a small, simple example. question = the question (maths between dollar signs); working = 3 to 8 lines, each a step in plain text or LaTeX between dollar signs; resultText = the final answer in plain text; check = ONE arithmetic expression (numbers, + - * / ^ ( ), pi, sqrt()) that gives the numeric value of the final answer, or "" if the answer is not a single number. Work the example out carefully and get the arithmetic exactly right.
+Make at most 6 cards, the most examinable methods first. Never invent methods the material does not use.
+`;
+
+function cleanMethods(result) {
+  const list = Array.isArray(result && result.methods) ? result.methods : [];
+  const out = [];
+  list.forEach(function (m) {
+    const name = String(m.name || "").trim(), when = String(m.whenToUse || "").trim();
+    const steps = (Array.isArray(m.steps) ? m.steps : []).map(function (x) { return String(x).trim(); }).filter(Boolean).slice(0, 8);
+    if (!name || !when || steps.length < 2) return;
+    let example = null;
+    const e = m.example;
+    if (e && String(e.question || "").trim()) {
+      const working = (Array.isArray(e.working) ? e.working : []).map(function (x) { return String(x).trim(); }).filter(Boolean).slice(0, 10);
+      const resultText = String(e.resultText || "").trim();
+      example = { question: String(e.question).trim(), working: working, resultText: resultText };
+      // the arithmetic check: if the answer can be computed and does not equal the stated result, the example is dropped
+      const computed = safeNumber(e.check), stated = safeNumber(resultText);
+      if (computed !== null && stated !== null && !sameNumber(computed, stated, resultText)) example = null;
+      if (working.length < 2) example = null;
+    }
+    out.push({ name: name, whenToUse: when, formula: String(m.formula || "").trim(), steps: steps, example: example });
+  });
+  return out.slice(0, 6);
+}
+
+app.post("/api/methods", async function (req, res) {
+  const title = String(req.body.title || "").slice(0, 200);
+  const round = Math.max(0, Math.min(Number(req.body.round) || 0, 50));
+  let sourceText = "";
+  if (req.body.docId) {
+    const doc = await loadDoc(req.body.docId);
+    const refs = Array.isArray(req.body.sections) ? req.body.sections.slice(0, 80) : [];
+    const pieces = [];
+    if (doc) {
+      refs.forEach(function (ref) {
+        const item = doc.items.find(function (i) { return i.id === ref.sectionId; });
+        if (!item) return;
+        const parts = splitSection(lessonSlice(doc, item, ref.scope));
+        pieces.push(parts[Math.min(Math.max(Number(ref.part) || 0, 0), parts.length - 1)]);
+      });
+      const WINDOW = 6;
+      let chosen = pieces;
+      if (pieces.length > WINDOW) {
+        chosen = [];
+        const start = (round * WINDOW) % pieces.length;
+        for (let k = 0; k < WINDOW; k++) chosen.push(pieces[(start + k) % pieces.length]);
+      }
+      const each = Math.floor(14000 / Math.max(1, chosen.length));
+      sourceText = chosen.map(function (p) { return p.slice(0, each); }).join("\n\n");
+    }
+  }
+  if (sourceText.length < 200) return res.status(400).json({ error: "There is not enough course text to make method cards from." });
+
+  const key = cacheKey(["methods1", title, sourceText, String(round)]);
+  const saved = await readCache(key);
+  if (saved) return res.json(Object.assign({}, saved, { cached: true }));
+
+  try {
+    const out = await runWithFallback({
+      systemText: METHODS_PROMPT,
+      parts: [{ text: "Unit: " + title + '\n\nStudy material (formulas drawn as pictures may be missing, so use your own knowledge for them):\n"""\n' + sourceText + '\n"""' }],
+      schema: METHODS_SCHEMA, temperature: 0.2
+    });
+    const methods = cleanMethods(out.result);
+    const pack = { title: title, methods: methods };
+    if (methods.length) await writeCache(key, pack);
+    console.log("Method cards ready from " + out.model + " (" + methods.length + " cards).");
+    res.json(Object.assign({}, pack, { model: out.model, cached: false }));
+  } catch (error) {
+    console.error("Methods failed:", describe(error), error.details || "");
     const friendly = friendlyError(error);
     res.status(friendly.code).json({ error: friendly.message });
   }

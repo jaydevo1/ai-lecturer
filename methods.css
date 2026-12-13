@@ -1,0 +1,14 @@
+/* Method cards: one card per way of solving a type of problem */
+.mc { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 16px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 12px; }
+.mc h2 { margin: 0; font-size: 1.15rem; display: flex; gap: 10px; align-items: center; }
+.mc-num { flex: none; width: 28px; height: 28px; border-radius: 50%; background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #fff; font-size: 0.85rem; display: grid; place-items: center; }
+.mc-label { display: block; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+.mc-when { border-left: 4px solid var(--accent); background: var(--card2); border-radius: 0 12px 12px 0; padding: 10px 12px; line-height: 1.5; }
+.mc-formula { background: var(--card2); border-radius: 12px; padding: 12px; text-align: center; font-size: 1.1rem; overflow-x: auto; }
+.mc-steps { margin: 0; padding-left: 22px; line-height: 1.6; }
+.mc-steps li { padding-left: 4px; margin-bottom: 4px; }
+.mc details { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.mc summary { cursor: pointer; font-weight: 700; }
+.mc-q { margin: 10px 0 6px; line-height: 1.5; }
+.mc-work { background: var(--card2); border-radius: 10px; padding: 8px 12px; line-height: 1.9; overflow-x: auto; }
+.mc-ans { margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: var(--good-bg); border: 2px solid var(--good); font-weight: 700; }

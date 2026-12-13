@@ -26,9 +26,9 @@ const DEFAULT_PREFS = { level: "University", difficulty: "Standard", approach: "
 
 // The three approaches, shown as buttons instead of a drop-down so nobody forgets they exist
 const APPROACHES = [
-  { value: "revision", name: "Revision", note: "Quick: the main short definition and the key points only. Best for revising before an exam. Switch to Study mode for full detail." },
-  { value: "exam", name: "Study mode", note: "Full class: every definition, type and feature taught once, in a natural way, with examples. Best for learning a topic properly." },
-  { value: "explain", name: "Explain", note: "Teaches more freely with extra analogies and everyday examples, to help you really understand." }
+  { value: "revision", name: "Quick Review", note: "Short and straight to the point: the main definitions, important concepts and key points. Best for quick revision and exam preparation." },
+  { value: "exam", name: "Full Lesson", note: "A complete classroom-style lesson covering the definitions, types, features and important concepts, with examples and detailed explanations. Best for understanding a topic thoroughly." },
+  { value: "explain", name: "Explain Simply", note: "Simple, everyday language, relatable examples and analogies. Complex ideas are broken down without unnecessary technical language." }
 ];
 
 function loadPrefs() {

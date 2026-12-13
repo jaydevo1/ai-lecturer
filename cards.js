@@ -206,12 +206,12 @@ async function fetchCards() {
 
 async function init() {
   if (!setup || !setup.docId || !setup.topics || !setup.topics.length) {
-    $("loadingMsg").textContent = "Open a unit from the contents page and tap Exam cards.";
-    $("cardsTitle").textContent = "Exam cards";
+    $("loadingMsg").textContent = "Open a unit from the contents page and tap Summary cards.";
+    $("cardsTitle").textContent = "Summary cards";
     return;
   }
   $("cardsTitle").textContent = setup.title;
-  const stop = startWaitTimer(function (m) { $("loadingMsg").textContent = m; }, "Making exam cards for \"" + setup.title + "\"");
+  const stop = startWaitTimer(function (m) { $("loadingMsg").textContent = m; }, "Making summary cards for \"" + setup.title + "\"");
   try {
     cards = await fetchCards();
     stop();

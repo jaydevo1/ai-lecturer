@@ -1,4 +1,0 @@
-UPDATE (11 Dec): CBT exam practice + board scroll-back + Next lesson button in the top bar on big screens.
-Copy ALL 8 files into the project main folder (same names; exam.html, exam.css, exam.js are NEW).
-Then git add . / commit / push.
-How to open the exam: Contents -> Quiz on a unit/module/course -> "Take it as a CBT exam".

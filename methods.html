@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Method cards | Noveda</title>
+  <link rel="icon" type="image/svg+xml" href="images/noveda-icon.svg">
+  <link rel="apple-touch-icon" href="images/noveda-180.png">
+  <link rel="stylesheet" href="outline.css">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="bigquiz.css">
+  <link rel="stylesheet" href="methods.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+  <script src="theme.js"></script>
+</head>
+<body data-nav="quizzes">
+  <header class="topbar">
+    <a class="back-link" href="outline.html">&larr; Back to contents</a>
+    <p class="topbar-label">Method cards</p>
+    <h1 class="topbar-title" id="mTitle">Loading...</h1>
+  </header>
+
+  <main class="page">
+    <section class="bq-card" id="loadingCard"><p id="loadingMsg">Finding the methods in this unit...</p></section>
+    <section id="list" hidden></section>
+    <div class="bq-actions"><button class="btn secondary" id="moreBtn" type="button" hidden>More methods</button></div>
+    <p class="hint" id="mNote"></p>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="track.js"></script>
+  <script src="common.js"></script>
+  <script src="methods.js"></script>
+</body>
+</html>
