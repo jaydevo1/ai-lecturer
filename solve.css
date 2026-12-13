@@ -65,3 +65,7 @@ details.sv-ans > summary::-webkit-details-marker { display: none; }
 
 #uploadBtn { align-self: flex-start; font-size: 0.9rem; min-height: 40px; padding: 8px 14px; cursor: pointer; }
 #uploadBtn.is-wait { opacity: 0.55; pointer-events: none; }
+
+.sv-working { background: var(--card2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-family: "Cambria Math", "Segoe UI", system-ui, sans-serif; line-height: 1.6; }
+.sv-working small { display: block; color: var(--muted); font-weight: 600; margin-bottom: 4px; font-family: "Segoe UI", system-ui, sans-serif; }
+.sv-working div { overflow-wrap: anywhere; }

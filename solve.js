@@ -17,6 +17,7 @@ const BASIS = {
   inferred:  { label: "Based on your material", cls: "b-inferred", chip: "c-green", tag: "material" },
   web:       { label: "Could not find this in your material. Confirmed online", cls: "b-web", chip: "c-orange", tag: "online" },
   general:   { label: "Could not find this in your material. Answered from general knowledge", cls: "b-general", chip: "c-orange", tag: "outside" },
+  worked:    { label: "Worked out step by step", cls: "b-material", chip: "c-green", tag: "worked" },
   uncertain: { label: "Could not find this in your material. Best guess", cls: "b-uncertain", chip: "c-orange c-dash", tag: "guess" }
 };
 
@@ -179,7 +180,7 @@ async function ask() {
 function pageText(src) {
   if (!src || !src.pdfPage) return "";
   if (src.printedPage && src.printedPage !== src.pdfPage) return "printed page " + src.printedPage + " (PDF page " + src.pdfPage + ")";
-  return "page " + src.pdfPage;
+  return "PDF page " + src.pdfPage;
 }
 function shortAnswer(a) {
   if (a.optionIndex >= 0) return "ABCDEF"[a.optionIndex];
@@ -187,20 +188,25 @@ function shortAnswer(a) {
   return a.answer.length > 10 ? "\u2713" : a.answer;
 }
 
+function pickBasis(a) {
+  if (a.basis === "worked" && a.confidence === "low") return { label: "Worked out step by step. No option matches exactly", cls: "b-general", chip: "c-orange c-dash", tag: "worked", noSuffix: true };
+  return BASIS[a.basis] || BASIS.uncertain;
+}
 function render(answers) {
   const cards = $("cards"), glance = $("glance");
   cards.textContent = ""; glance.textContent = "";
   if (!answers.length) { $("status").textContent = "No answer came back. Try again."; return; }
-  const count = {}; answers.forEach(function (a) { const t = (BASIS[a.basis] || BASIS.uncertain).tag; count[t] = (count[t] || 0) + 1; });
+  const count = {}; answers.forEach(function (a) { const t = pickBasis(a).tag; count[t] = (count[t] || 0) + 1; });
   const parts = [];
   if (count.material) parts.push(count.material + " from your material");
+  if (count.worked) parts.push(count.worked + " worked out");
   if (count.online) parts.push(count.online + " confirmed online");
   if (count.outside) parts.push(count.outside + " from general knowledge");
   if (count.guess) parts.push(count.guess + " best guess");
   const wrong = (count.outside || 0) + (count.guess || 0) + (count.online || 0);
   $("status").textContent += (parts.length ? " " + parts.join(", ") + "." : "") + (wrong >= Math.ceil(answers.length / 2) && answers.length >= 3 ? " Many were not found in this course. Check that you chose the right course." : "");
   answers.forEach(function (a, i) {
-    const b = BASIS[a.basis] || BASIS.uncertain;
+    const b = pickBasis(a);
     const chip = el("button", "sv-chip " + b.chip); chip.type = "button";
     chip.append(el("span", "", (i + 1) + " \u00b7 " + shortAnswer(a)));
     glance.append(chip);
@@ -209,7 +215,7 @@ function render(answers) {
     const sum = el("summary");
     sum.append(el("span", "", (i + 1) + "."), el("span", "", a.question));
     card.append(sum);
-    card.append(el("span", "sv-badge " + b.cls, b.label + (a.confidence === "low" && a.basis !== "uncertain" ? " \u00b7 low confidence" : "")));
+    card.append(el("span", "sv-badge " + b.cls, b.label + (a.confidence === "low" && a.basis !== "uncertain" && !b.noSuffix ? " \u00b7 low confidence" : "")));
     if (a.options && a.options.length) {
       const opts = el("div", "sv-opts");
       a.options.forEach(function (o, k) {
@@ -220,6 +226,11 @@ function render(answers) {
       card.append(opts);
     } else if (a.answer) {
       card.append(el("div", "sv-answer", a.answer));
+    }
+    if (a.working && a.working.length) {
+      const w = el("div", "sv-working"); w.append(el("small", "", "Working"));
+      a.working.forEach(function (l) { w.append(el("div", "", l)); });
+      card.append(w);
     }
     if (a.reason) card.append(el("p", "sv-reason", a.reason));
     if (a.source) {

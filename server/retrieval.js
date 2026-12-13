@@ -139,6 +139,40 @@ function pageOf(doc, offset) {
   return page;
 }
 
+// Where exactly is this quote? Returns { pdfPage, printedPage, heading } for the quote's own position, or null.
+function locateInPassage(doc, chunk, quote, heading) {
+  const text = chunk.text;
+  // normalised copy of the text (letters and digits only), remembering where each character came from
+  let norm = "", map = [], lastSpace = true;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i].toLowerCase();
+    if (/[a-z0-9]/.test(ch)) { norm += ch; map.push(i); lastSpace = false; }
+    else if (!lastSpace) { norm += " "; map.push(i); lastSpace = true; }
+  }
+  const q = String(quote || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  if (!q) return null;
+  let at = norm.indexOf(q);
+  if (at < 0) {
+    // near match: the window of the passage that shares the most words with the quote
+    const qw = q.split(" "), nw = norm.split(" "), qset = new Set(qw);
+    let best = 0, bestAt = -1, pos = 0;
+    const starts = nw.map(function (w) { const p = pos; pos += w.length + 1; return p; });
+    for (let i = 0; i + qw.length <= nw.length; i++) {
+      let hit = 0;
+      for (let k = 0; k < qw.length; k++) if (qset.has(nw[i + k])) hit++;
+      if (hit > best) { best = hit; bestAt = starts[i]; }
+    }
+    if (bestAt < 0 || best / qw.length < 0.6) return null;
+    at = bestAt;
+  }
+  const offset = chunk.start + (map[Math.min(at, map.length - 1)] || 0);
+  const pdfPage = pageOf(doc, offset);
+  if (!pdfPage) return null;
+  let h = heading;
+  (doc.items || []).forEach(function (i) { if (i.start <= offset && i.title) h = i.title; });
+  return { pdfPage: pdfPage, printedPage: printedPage(doc, pdfPage), heading: h };
+}
+
 /* questions: [{ question, options[] }]   extra: optional list of extra search words (from the AI, second pass)
    returns passages: [{ start, text, heading, pdfPage, printedPage }] best first */
 function findPassages(rawDoc, questions, opts) {
@@ -181,8 +215,32 @@ function findPassages(rawDoc, questions, opts) {
     let heading = "";
     (doc.items || []).forEach(function (i) { if (i.start <= c.start && i.title) heading = i.title; });
     const pdfPage = pageOf(doc, c.start);
-    return { start: c.start, text: c.text, heading: heading, pdfPage: pdfPage, printedPage: pdfPage ? printedPage(doc, pdfPage) : null };
+    return { start: c.start, text: c.text, heading: heading, pdfPage: pdfPage, printedPage: pdfPage ? printedPage(doc, pdfPage) : null,
+      // the exact place of a quote inside this passage (a passage can run over several pages, so its first page is often wrong)
+      locate: function (quote) { return locateInPassage(doc, c, quote, heading); } };
   });
+}
+
+// The whole course as passages (when it is small enough to send), so the AI can see definitions, tables and examples together.
+// Returns null when the course is longer than maxChars.
+function wholeDoc(rawDoc, maxChars) {
+  const doc = prepare(rawDoc);
+  if (!doc.text || doc.text.length > maxChars) return null;
+  const out = [];
+  const PIECE = 7000;
+  let at = 0;
+  while (at < doc.text.length) {
+    let end = Math.min(doc.text.length, at + PIECE);
+    if (end < doc.text.length) { const nl = doc.text.lastIndexOf("\n", end); if (nl > at + PIECE * 0.6) end = nl; }
+    const chunk = { start: at, text: doc.text.slice(at, end) };
+    let heading = "";
+    (doc.items || []).forEach(function (i) { if (i.start <= chunk.start && i.title) heading = i.title; });
+    const pdfPage = pageOf(doc, chunk.start);
+    out.push({ start: chunk.start, text: chunk.text, heading: heading, pdfPage: pdfPage, printedPage: pdfPage ? printedPage(doc, pdfPage) : null,
+      locate: (function (c, h) { return function (quote) { return locateInPassage(doc, c, quote, h); }; })(chunk, heading) });
+    at = end;
+  }
+  return out;
 }
 
 // How well does a course match these questions? (used to notice that the wrong course was chosen)
@@ -197,4 +255,4 @@ function matchScore(rawDoc, questions) {
   return sum / Math.max(1, questions.length);
 }
 
-module.exports = { findPassages, matchScore, tokens, stem };
+module.exports = { wholeDoc, findPassages, matchScore, tokens, stem };

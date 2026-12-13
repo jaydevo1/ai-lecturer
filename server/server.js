@@ -517,8 +517,11 @@ function lowerSchema(node) {
   return node;
 }
 
+const GROQ_MAX_CHARS = Number(process.env.GROQ_MAX_CHARS) || 24000;      // Groq's free limit is about 8K tokens a minute: never send it a huge prompt
 function canUseGroq(request) {
-  return Boolean(GROQ_KEY) && !request.tools && !request.parts.some(function (part) { return part.inlineData; });
+  if (!GROQ_KEY || request.tools || request.parts.some(function (part) { return part.inlineData; })) return false;
+  const size = request.parts.reduce(function (n, p) { return n + String(p.text || "").length; }, 0) + String(request.systemText || "").length;
+  return size <= GROQ_MAX_CHARS;
 }
 
 async function callGroq(request, withReasoning, groqModel) {
@@ -615,24 +618,71 @@ function sleep(ms) {
   return new Promise(function (resolve) { setTimeout(resolve, ms); });
 }
 
-async function runWithFallback(request) {
-  const startedAt = Date.now();
-  const failures = [];
-  let lastError = null;
+/* ---------------------------------------------------------
+   MODEL HEALTH: remember what just failed, so the next person does not wait through the same failure.
+     429 "per day"      -> rest that model for 60 minutes
+     429 (per minute)   -> rest 60 seconds
+     404 (gone)         -> rest 6 hours
+     busy/timeouts twice in a row -> rest 2 minutes
+   If EVERYTHING is resting, the rest is ignored and we try anyway (never give up without trying).
+   --------------------------------------------------------- */
+const cooling = new Map();          // "model" or "groq:model" -> { until, why }
+function isCooling(key) {
+  const c = cooling.get(key);
+  if (!c) return false;
+  if (Date.now() >= c.until) { cooling.delete(key); return false; }
+  return true;
+}
+function restModel(key, error, finalAction) {
+  let ms = 0, why = "";
+  const text = String(error.details || "");
+  if (error.status === 429) {
+    const daily = /per\s?day|PerDay|requests per day|tokens per day/i.test(text);
+    ms = daily ? 60 * 60 * 1000 : 60 * 1000; why = daily ? "daily limit" : "minute limit";
+  } else if (error.status === 404) { ms = 6 * 60 * 60 * 1000; why = "model not found"; }
+  else if (finalAction === "retry") { ms = 2 * 60 * 1000; why = "busy or slow"; }
+  if (ms) { cooling.set(key, { until: Date.now() + ms, why: why }); console.log("[health] " + key + " rests " + Math.round(ms / 1000) + "s (" + why + ")"); }
+}
+function healthReport() {
+  const out = [];
+  MODEL_LIST.concat(GROQ_KEY ? GROQ_MODELS.map(function (m) { return "groq:" + m; }) : []).forEach(function (key) {
+    const c = cooling.get(key);
+    out.push({ model: key, ok: !(c && Date.now() < c.until), restSeconds: c && Date.now() < c.until ? Math.round((c.until - Date.now()) / 1000) : 0, why: c && Date.now() < c.until ? c.why : "" });
+  });
+  return out;
+}
 
+// Which jobs go to Groq FIRST (it is fast and keeps Gemini's free daily limit for big jobs and pictures)?
+//   GROQ_FIRST=off (default): Gemini first, Groq last backup.   light: small text jobs go to Groq first.   all: every text job.
+const GROQ_FIRST = (process.env.GROQ_FIRST || "off").trim().toLowerCase();
+const LIGHT_MAX_CHARS = Number(process.env.LIGHT_MAX_CHARS) || 7000;
+function groqGoesFirst(request) {
+  if (!canUseGroq(request) || GROQ_FIRST === "off") return false;
+  if (GROQ_FIRST === "all") return true;
+  const size = request.parts.reduce(function (n, p) { return n + String(p.text || "").length; }, 0) + String(request.systemText || "").length;
+  return size <= LIGHT_MAX_CHARS;
+}
+
+async function tryGemini(request, failures, state, respectRest) {
+  const startedAt = state.startedAt;
   geminiLoop:
   for (const model of MODEL_LIST) {
+    if (respectRest && isCooling(model)) continue;
     let thinkingOn = Boolean(THINKING_LEVEL);
+    let lastAction = "";
+    let lastErr = null;
 
     for (let attempt = 1; attempt <= TRIES_PER_MODEL; attempt++) {
-      if (Date.now() - startedAt > TOTAL_MS) break geminiLoop;     // out of time: Groq (if set) gets its turn
+      if (Date.now() - startedAt > TOTAL_MS) break geminiLoop;     // out of time
 
       try {
+        state.tried++;
         console.log("[" + model + "] try " + attempt + "/" + TRIES_PER_MODEL + " ...");
         const result = await callGemini(model, request, thinkingOn);
+        cooling.delete(model);
         return { result: result, model: model };
       } catch (error) {
-        lastError = error;
+        state.lastError = error; lastErr = error;
 
         if (error.status === 400 && thinkingOn) {
           console.log("[" + model + "] does not accept the thinking setting, trying without it");
@@ -643,6 +693,7 @@ async function runWithFallback(request) {
 
         failures.push({ model: model, status: error.status || null, kind: error.kind || null });
         const action = classify(error);
+        lastAction = action;
         console.log("[" + model + "] try " + attempt + " failed (" + action + "): " + describe(error));
 
         if (action === "fatal") { error.failures = failures; throw error; }
@@ -653,35 +704,64 @@ async function runWithFallback(request) {
         }
       }
     }
+    if (lastErr) restModel(model, lastErr, lastAction);
   }
+  return null;
+}
 
-  // Every Gemini model failed. If a Groq key is set, try Groq as the last backup.
-  if (canUseGroq(request)) {
-    for (const groqModel of GROQ_MODELS) {
-      let withReasoning = true;
-      for (let attempt = 1; attempt <= TRIES_PER_MODEL; attempt++) {
-        try {
-          console.log("[groq:" + groqModel + "] try " + attempt + "/" + TRIES_PER_MODEL + " (backup) ...");
-          const result = await callGroq(request, withReasoning, groqModel);
-          return { result: result, model: "groq:" + groqModel };
-        } catch (error) {
-          if (error.status === 400 && withReasoning && GROQ_REASONING) {
-            console.log("[groq] does not accept the reasoning setting, trying without it");
-            withReasoning = false;
-            attempt--;
-            continue;
-          }
-          failures.push({ model: "groq:" + groqModel, status: error.status || null, kind: error.kind || null });
-          console.log("[groq:" + groqModel + "] try " + attempt + " failed: " + describe(error));
-          if (!lastError) lastError = error;
-          const action = classify(error);
-          if (action === "fatal" || action === "skip") break;       // this Groq model is not usable now: next one
-          if (attempt < TRIES_PER_MODEL) await sleep(BACKOFF_MS * (1 + Math.random() * 0.25));
+async function tryGroqModels(request, failures, state, respectRest) {
+  if (!canUseGroq(request)) return null;
+  for (const groqModel of GROQ_MODELS) {
+    const key = "groq:" + groqModel;
+    if (respectRest && isCooling(key)) continue;
+    let withReasoning = true;
+    let lastAction = "";
+    let lastErr = null;
+    for (let attempt = 1; attempt <= TRIES_PER_MODEL; attempt++) {
+      try {
+        state.tried++;
+        console.log("[" + key + "] try " + attempt + "/" + TRIES_PER_MODEL + " ...");
+        const result = await callGroq(request, withReasoning, groqModel);
+        cooling.delete(key);
+        return { result: result, model: key };
+      } catch (error) {
+        if (error.status === 400 && withReasoning && GROQ_REASONING) {
+          console.log("[groq] does not accept the reasoning setting, trying without it");
+          withReasoning = false;
+          attempt--;
+          continue;
         }
+        failures.push({ model: key, status: error.status || null, kind: error.kind || null });
+        console.log("[" + key + "] try " + attempt + " failed: " + describe(error));
+        if (!state.lastError) state.lastError = error;
+        lastErr = error;
+        const action = classify(error);
+        lastAction = action;
+        if (action === "fatal" || action === "skip") break;       // this Groq model is not usable now: next one
+        if (attempt < TRIES_PER_MODEL) await sleep(BACKOFF_MS * (1 + Math.random() * 0.25));
       }
     }
+    if (lastErr) restModel(key, lastErr, lastAction);
+  }
+  return null;
+}
+
+async function runWithFallback(request) {
+  const failures = [];
+  const state = { startedAt: Date.now(), lastError: null, tried: 0 };
+  const groqFirst = groqGoesFirst(request);
+  const lanes = groqFirst ? [tryGroqModels, tryGemini] : [tryGemini, tryGroqModels];
+
+  // Pass 1 skips models that are resting. Pass 2 (only if nothing could even be tried) ignores the rest.
+  for (const respectRest of [true, false]) {
+    for (const lane of lanes) {
+      const done = await lane(request, failures, state, respectRest);
+      if (done) return done;
+    }
+    if (state.tried > 0) break;
   }
 
+  const lastError = state.lastError || new Error("No AI model is available right now.");
   lastError.failures = failures;
   throw lastError;
 }
@@ -1953,7 +2033,7 @@ function friendlyError(error) {
    14. ROUTES
    --------------------------------------------------------- */
 app.get("/api/health", function (req, res) {
-  res.json({ ok: true, models: MODEL_LIST, timeoutSeconds: TIMEOUT_MS / 1000, groq: groqKeyStatus, voice: TTS_ON ? { on: true, engine: PIPER_URL ? "piper" : "gemini", gemini: GEMINI_TTS_ON, name: PIPER_URL ? "Ryan" : TTS_VOICE, female: PIPER_URL ? "Lessac" : TTS_VOICE_FEMALE } : { on: false } });
+  res.json({ ok: true, models: MODEL_LIST, modelHealth: healthReport(), groqFirst: GROQ_FIRST, timeoutSeconds: TIMEOUT_MS / 1000, groq: groqKeyStatus, voice: TTS_ON ? { on: true, engine: PIPER_URL ? "piper" : "gemini", gemini: GEMINI_TTS_ON, name: PIPER_URL ? "Ryan" : TTS_VOICE, female: PIPER_URL ? "Lessac" : TTS_VOICE_FEMALE } : { on: false } });
 });
 
 // ---- Natural voice for the classroom (Gemini text-to-speech) ----
@@ -2562,7 +2642,8 @@ app.post("/api/ask", async function (req, res) {
    basis: "material" (stated in it) | "inferred" (follows from it) | "general" (outside it, NOT verified) | "uncertain"
    It is a study helper: the answer comes with the reason and the place in the course material.
    --------------------------------------------------------- */
-const { findPassages, matchScore } = require("./retrieval");
+const { findPassages, matchScore, wholeDoc } = require("./retrieval");
+const WHOLE_COURSE_CHARS = Number(process.env.WHOLE_COURSE_CHARS) || 260000;   // about 65K tokens: small enough to send the whole course
 const MAX_SOLVE_IMAGES = 10, MAX_SOLVE_QUESTIONS = 12, SOLVE_GROUP = 5;
 
 const READ_SHOT_SCHEMA = {
@@ -2570,12 +2651,12 @@ const READ_SHOT_SCHEMA = {
   properties: {
     questions: {
       type: "ARRAY",
-      items: { type: "OBJECT", properties: { question: { type: "STRING" }, options: { type: "ARRAY", items: { type: "STRING" } } }, required: ["question", "options"] }
+      items: { type: "OBJECT", properties: { question: { type: "STRING" }, options: { type: "ARRAY", items: { type: "STRING" } }, isCalc: { type: "BOOLEAN" } }, required: ["question", "options", "isCalc"] }
     }
   },
   required: ["questions"]
 };
-const READ_SHOT_PROMPT = "You read screenshots of course exercises or assignments. Copy EVERY question that is fully visible, exactly as written, in the order of the pictures (at most 12 in total). For multiple-choice questions copy each option text without its letter. For fill-in-the-gap or written questions leave options empty. Copy only what you can see. Never answer the questions.";
+const READ_SHOT_PROMPT = "You read screenshots of course exercises or assignments. Copy EVERY question that is fully visible, exactly as written, in the order of the pictures (at most 12 in total). For multiple-choice questions copy each option text without its letter. For fill-in-the-gap or written questions leave options empty. Copy only what you can see. Write maths in plain text on one line (x^2, sqrt(x), pi, \"integral from 1 to 2 of (2x) dx\", \"d/dx of x^3\"), with no LaTeX. Set isCalc to true when answering needs working out (calculus, algebra, numbers, physics or chemistry calculations) and false when it only asks for a definition, a name or a fact. Never answer the questions.";
 
 const SOLVE_SCHEMA = {
   type: "OBJECT",
@@ -2584,34 +2665,40 @@ const SOLVE_SCHEMA = {
       type: "ARRAY",
       items: {
         type: "OBJECT",
+        // the evidence comes FIRST so the AI finds and quotes the place in the material before it picks an option
+        propertyOrdering: ["passage", "sourceQuote", "reason", "answer", "optionIndex", "basis", "confidence"],
         properties: {
+          passage:     { type: "INTEGER" },
+          sourceQuote: { type: "STRING" },
+          reason:      { type: "STRING" },
           answer:      { type: "STRING" },
           optionIndex: { type: "INTEGER" },
           basis:       { type: "STRING", enum: ["material", "inferred", "general", "uncertain"] },
-          confidence:  { type: "STRING", enum: ["high", "medium", "low"] },
-          reason:      { type: "STRING" },
-          passage:     { type: "INTEGER" },
-          sourceQuote: { type: "STRING" }
+          confidence:  { type: "STRING", enum: ["high", "medium", "low"] }
         },
-        required: ["answer", "optionIndex", "basis", "confidence", "reason", "passage", "sourceQuote"]
+        required: ["passage", "sourceQuote", "reason", "answer", "optionIndex", "basis", "confidence"]
       }
     }
   },
   required: ["answers"]
 };
 const SOLVE_PROMPT = `
-You are a careful study helper for a university student who is practising for an assessment. Be direct and useful: always give the answer you judge most likely correct.
-You get numbered extracts from THEIR course material and questions. The extracts were found by a search, so they may be incomplete or use different words from the question (for example "machine-independent" for "requires no knowledge of the hardware"). Read them carefully and look for the idea, not only the exact words.
-For every question decide HOW you know the answer (basis):
-- "material": the extracts state it (the same fact, even in other words). passage = the number of the extract, sourceQuote = one sentence copied EXACTLY from that extract (at most 220 characters).
-- "inferred": the extracts do not state it directly, but it follows from what they say. Give passage and a quote for the part you used, and explain the step in the reason.
-- "general": nothing in the extracts helps, but you know the answer from standard textbook knowledge. passage = 0, sourceQuote = "". Do NOT write phrases like "not in the material" in the reason: just explain why the answer is right.
-- "uncertain": the question can be read more than one way or you genuinely cannot tell. Still give your best option, with confidence "low".
+You are a careful study helper for a university student practising for an assessment. Be direct and useful: always give the answer you judge most likely correct.
+You get numbered extracts from THEIR course material, then questions. The extracts come from a search or from the whole course, so they can be incomplete and they use different words from the question. Text from tables and equations may be broken or missing (formulas are often pictures), so read around gaps.
+Work in this order for EVERY question:
+1. FIND THE EVIDENCE FIRST. Look through all extracts for the idea behind the question, not its exact words. Map synonyms and rewordings ("machine-independent" = "requires no knowledge of the hardware"), definitions to the term they define, examples to the rule they show, and connect two or more sentences when the answer needs both. Put the number of the best extract in passage and copy ONE sentence from it EXACTLY into sourceQuote (at most 220 characters).
+2. THEN choose the answer from that evidence. Check every option against it. Never pick an option only because it sounds plausible.
+3. THEN CROSS-CHECK with your own general knowledge. If it agrees with what the material says, keep basis "material" or "inferred". If the material says something different from common knowledge, still follow the material (the assessment is set from it) and say so in the reason.
+basis:
+- "material": an extract states it (same fact, even in other words).
+- "inferred": no extract states it directly, but it follows from what they say (give the passage and quote for the part you used, and explain the step in the reason).
+- "general": ONLY after you have really searched every extract for the concept, its synonyms and its examples and it is genuinely absent: answer from standard textbook knowledge, passage = 0, sourceQuote = "". Do NOT write phrases like "not in the material" in the reason.
+- "uncertain": the question can be read more than one way or you cannot tell. Still give your best option with confidence "low".
 Rules:
-- Multiple-choice: optionIndex is the position (starting at 0) of the option you judge correct and answer is that option's text. Check every option against the evidence before choosing, and do not choose an option only because it sounds plausible.
+- Multiple-choice: optionIndex is the position (starting at 0) of the option you judge correct and answer is that option's text. If two options are identical, choose the first.
 - Never choose "None of the options" / "None of the above" because you failed to find something. Choose it only if every other option is clearly wrong.
 - Not multiple-choice: optionIndex = -1 and answer is a short answer (a word, a phrase or one sentence).
-- confidence: "high" when the evidence is direct and clear; "medium" or "low" otherwise.
+- confidence: "high" when the evidence is direct and clear; otherwise "medium" or "low".
 - reason: one or two plain sentences saying WHY, so the student learns it.
 - One entry per question, in the same order.
 `;
@@ -2625,8 +2712,8 @@ function askedText(questions) {
   }).join("\n\n");
 }
 
-async function solveGroup(doc, questions, extra, wide) {
-  const passages = findPassages(doc, questions, { extra: extra || "", maxChars: wide ? 17000 : 11000, maxChunks: wide ? 14 : 9 });
+async function solveGroup(doc, questions, extra, wide, passagesOverride) {
+  const passages = passagesOverride || findPassages(doc, questions, { extra: extra || "", maxChars: wide ? 17000 : 11000, maxChunks: wide ? 14 : 9 });
   const extracts = passages.map(function (p, i) { return "[" + (i + 1) + "] " + p.text; }).join("\n\n");
   const out = await runWithFallback({
     systemText: SOLVE_PROMPT,
@@ -2666,12 +2753,112 @@ async function solveGroup(doc, questions, extra, wide) {
       answer: idx >= 0 ? q.options[idx] : String(a.answer || "").trim(),
       basis: basis, confidence: confidence, reason: String(a.reason || "").trim(),
       sources: [],
-      source: verified ? { quote: quote, heading: passage.heading, pdfPage: passage.pdfPage, printedPage: passage.printedPage } : null
+      source: verified ? (function () { const at = passage.locate ? passage.locate(quote) : null; return { quote: quote, heading: (at && at.heading) || passage.heading, pdfPage: at ? at.pdfPage : passage.pdfPage, printedPage: at ? at.printedPage : passage.printedPage }; })() : null
     };
   });
   return { answers: answers, model: out.model };
 }
 
+
+
+/* ---------------------------------------------------------
+   MATHS QUESTIONS: worked out step by step, then CHECKED by arithmetic here (not by the AI).
+   The AI writes the working and a plain arithmetic expression for its result ("check").
+   This code evaluates that expression and compares it with every option.
+   --------------------------------------------------------- */
+function safeNumber(expr) {
+  let t = String(expr || "").toLowerCase()
+    .replace(/\u03c0/g, "pi").replace(/[\u2212\u2013\u2014]/g, "-").replace(/\u00d7/g, "*").replace(/\u00f7/g, "/")
+    .replace(/(\d),(\d{3})/g, "$1$2").replace(/\s+/g, " ").trim();
+  if (!t || t.length > 220) return null;
+  t = t.replace(/\^/g, "**");
+  t = t.replace(/(\d|\))\s*(pi|sqrt|sin|cos|tan|ln|log|exp|abs|\()/g, "$1*$2").replace(/\bpi\s*(\d|\()/g, "pi*$1").replace(/\)\s*(\d)/g, ")*$1");
+  t = t.replace(/\b(pi|sqrt|sin|cos|tan|ln|log|exp|abs)\b/g, function (w) {
+    return { pi: "Math.PI", sqrt: "Math.sqrt", sin: "Math.sin", cos: "Math.cos", tan: "Math.tan", ln: "Math.log", log: "Math.log10", exp: "Math.exp", abs: "Math.abs" }[w];
+  });
+  if (/[^0-9+\-*/().\s]/.test(t.replace(/Math\.(PI|sqrt|sin|cos|tan|log10|log|exp|abs)/g, ""))) return null;   // anything else (letters, words) = not a plain number
+  try {
+    const v = Function('"use strict"; return (' + t + ");")();
+    return typeof v === "number" && isFinite(v) ? v : null;
+  } catch (e) { return null; }
+}
+function sameNumber(a, b, optionText) {
+  const dec = (/[.](\d+)/.exec(String(optionText || "")) || [0, ""])[1].length;
+  const tol = dec ? 0.5 * Math.pow(10, -dec) + 1e-9 : 1e-6 * Math.max(1, Math.abs(b));
+  return Math.abs(a - b) <= tol;
+}
+function niceNumber(v) { return Math.abs(v) >= 1e6 || (Math.abs(v) < 1e-4 && v !== 0) ? v.toExponential(4) : String(Math.round(v * 1e6) / 1e6); }
+
+const MATHS_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    answers: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          working:     { type: "ARRAY", items: { type: "STRING" } },
+          resultText:  { type: "STRING" },
+          check:       { type: "STRING" },
+          optionIndex: { type: "INTEGER" },
+          confidence:  { type: "STRING", enum: ["high", "medium", "low"] },
+          reason:      { type: "STRING" }
+        },
+        required: ["working", "resultText", "check", "optionIndex", "confidence", "reason"]
+      }
+    }
+  },
+  required: ["answers"]
+};
+const MATHS_PROMPT = `
+You solve calculation questions (calculus, algebra, physics, chemistry, statistics) for a university student. Work like a good lecturer and be exact.
+For EVERY question:
+- working: 3 to 8 short lines, each one plain text step (use ^ for powers, sqrt(), pi, / for fractions, no LaTeX). Show the formula or rule used, the substitution, the simplification and the final value. Follow the method in the extracts if they show one.
+- resultText: your final result in plain text (for example "24pi/5", "3", "-cos x + C").
+- check: ONE arithmetic expression, using only numbers, + - * / ^ ( ) and pi, sqrt(), sin(), cos(), tan(), ln(), exp(), that gives the numeric value of your final result (for example "pi*(9/5+2+1)" or "2^2-1^2"). If the result is not a single number (it has x, C or words), write "".
+- optionIndex: for multiple-choice, the position (starting at 0) of the option EQUAL to your result (equivalent forms count: 0.5 = 1/2, 2pi = 6.28...). If two options are identical, choose the first. If NO option equals your result, do not force one: pick the option you would get from the most likely small slip by the question writer (for example leaving out pi, or not squaring) only when exactly one option clearly fits that slip, otherwise -1; then say plainly in reason that your working gives a different value. Not multiple-choice: -1.
+- reason: one plain sentence naming the method, and (only if relevant) the mismatch.
+- confidence: "high" only when each step is routine and you checked it twice.
+One entry per question, in the same order.
+`;
+
+async function solveMaths(doc, questions) {
+  const passages = findPassages(doc, questions, { extra: "", maxChars: 5000, maxChunks: 4 });
+  const extracts = passages.map(function (p, i) { return "[" + (i + 1) + "] " + p.text; }).join("\n\n");
+  const out = await runWithFallback({
+    systemText: MATHS_PROMPT,
+    parts: [{ text: 'Extracts from the course material (formulas written as pictures may be missing, so rely on your own knowledge for them):\n"""\n' + (extracts || "(nothing matched)") + '\n"""\n\nQuestions:\n' + askedText(questions) }],
+    schema: MATHS_SCHEMA, temperature: 0
+  });
+  const answers = questions.map(function (q, i) {
+    const a = (out.result.answers || [])[i] || {};
+    const working = (Array.isArray(a.working) ? a.working : []).map(function (l) { return String(l).trim(); }).filter(Boolean).slice(0, 10);
+    let idx = Number.isInteger(a.optionIndex) && a.optionIndex >= 0 && a.optionIndex < q.options.length ? a.optionIndex : -1;
+    let confidence = ["high", "medium", "low"].includes(a.confidence) ? a.confidence : "medium";
+    let reason = String(a.reason || "").trim();
+    const value = safeNumber(a.check);
+    if (q.options.length) {
+      if (value !== null) {
+        const optVals = q.options.map(safeNumber);
+        const hit = q.options.findIndex(function (o, k) { return optVals[k] !== null && sameNumber(value, optVals[k], o); });
+        if (hit >= 0) {
+          if (hit !== idx) reason = (reason ? reason + " " : "") + "(Matched to the option equal to the working.)";
+          idx = hit; confidence = confidence === "low" ? "medium" : "high";
+        } else {
+          confidence = "low";
+          reason = "The working gives " + niceNumber(value) + (a.resultText ? " (" + String(a.resultText).trim() + ")" : "") + ", which is not one of the options." + (idx >= 0 ? " The option shown is the most likely intended answer." : "") + (reason ? " " + reason : "");
+        }
+      } else if (confidence === "high") confidence = "medium";       // cannot be double-checked by arithmetic
+    } else if (value === null && confidence === "high") confidence = "medium";
+    return {
+      question: q.question, options: q.options, optionIndex: idx,
+      answer: idx >= 0 ? q.options[idx] : String(a.resultText || "").trim(),
+      basis: "worked", confidence: confidence, reason: reason, working: working,
+      verified: value !== null, sources: [], source: null
+    };
+  });
+  return { answers: answers, model: out.model };
+}
 
 // Questions the course material did not answer are checked on the web (Google Search through Gemini).
 // If the web gives a clear answer it is used and the sources are shown; if not, the earlier answer stays.
@@ -2724,10 +2911,10 @@ app.post("/api/solve", async function (req, res) {
       }
       const read = await runWithFallback({ systemText: READ_SHOT_PROMPT, parts: parts, schema: READ_SHOT_SCHEMA, temperature: 0.1 });
       questions = (read.result.questions || []).map(function (q) {
-        return { question: String(q.question || "").trim(), options: (q.options || []).map(function (o) { return String(o).trim(); }).filter(Boolean).slice(0, 6) };
+        return { question: String(q.question || "").trim(), options: (q.options || []).map(function (o) { return String(o).trim(); }).filter(Boolean).slice(0, 6), isCalc: q.isCalc === true };
       }).filter(function (q) { return q.question; });
     } else if (typed) {
-      questions = [{ question: typed, options: [] }];
+      questions = [{ question: typed, options: [], isCalc: /integral|derivative|differentiat|integrat|evaluate|calculate|simplify|solve|[0-9]\s*[-+*/^=]\s*[0-9a-z(]/i.test(typed) }];
     }
     questions = questions.slice(0, MAX_SOLVE_QUESTIONS);
     if (!questions.length) return res.status(400).json({ error: images.length ? "I could not read a question on the screenshot(s). Try a clearer one." : "Send a question first." });
@@ -2753,27 +2940,68 @@ app.post("/api/solve", async function (req, res) {
     let answers = [], model = "";
     for (let from = 0; from < questions.length; from += SOLVE_GROUP) {
       const group = questions.slice(from, from + SOLVE_GROUP);
-      const first = await solveGroup(chosen, group, "", false);
-      model = first.model;
-      // still not answered from the material: check on the web
-      const toCheck = [];
-      first.answers.forEach(function (a, i) { if (a.basis === "general" || a.basis === "uncertain") toCheck.push(i); });
-      if (toCheck.length) {
-        try {
-          const qs = toCheck.map(function (i) { return group[i]; });
-          const web = await webCheck(qs);
-          toCheck.forEach(function (i, k) {
-            const w = web.results[k], a = first.answers[i];
-            if (!w || w.unsure) return;
-            if (a.options.length) {
-              a.optionIndex = w.idx; a.answer = a.options[w.idx];
-            } else if (w.text) { a.answer = w.text; }
-            if (w.reason) a.reason = w.reason;
-            a.basis = "web"; a.confidence = "high"; a.sources = web.sources;
-          });
-        } catch (e) { console.error("Web check failed:", describe(e)); }
+      const calcIdx = [], textIdx = [];
+      group.forEach(function (q, i) { (q.isCalc ? calcIdx : textIdx).push(i); });
+      const first = { answers: new Array(group.length), model: "" };
+      if (textIdx.length) {
+        const t = await solveGroup(chosen, textIdx.map(function (i) { return group[i]; }), "", false);
+        t.answers.forEach(function (a, k) { first.answers[textIdx[k]] = a; });
+        first.model = t.model;
       }
+      if (calcIdx.length) {
+        try {
+          const m = await solveMaths(chosen, calcIdx.map(function (i) { return group[i]; }));
+          m.answers.forEach(function (a, k) { first.answers[calcIdx[k]] = a; });
+          first.model = first.model || m.model;
+        } catch (e) {
+          console.error("Maths solve failed, using the normal solver:", describe(e));
+          const t = await solveGroup(chosen, calcIdx.map(function (i) { return group[i]; }), "", false);
+          t.answers.forEach(function (a, k) { first.answers[calcIdx[k]] = a; });
+          first.model = first.model || t.model;
+        }
+      }
+      model = first.model || model;
       answers = answers.concat(first.answers);
+    }
+
+    // SECOND LOOK: questions still "not in the material" get the WHOLE course (or a much wider search when it is too long),
+    // so definitions, tables and examples can be connected. One request for up to 6 questions.
+    const unresolved = [];
+    answers.forEach(function (a, i) { if (a.basis === "general" || a.basis === "uncertain") unresolved.push(i); });
+    if (unresolved.length) {
+      try {
+        const whole = wholeDoc(chosen, WHOLE_COURSE_CHARS);
+        for (let from = 0; from < unresolved.length; from += 6) {
+          const ids = unresolved.slice(from, from + 6);
+          const qs = ids.map(function (i) { return questions[i]; });
+          const again = await solveGroup(chosen, qs, "", true, whole || findPassages(chosen, qs, { maxChars: 60000, maxChunks: 40 }));
+          ids.forEach(function (i, k) {
+            const n = again.answers[k];
+            // a better answer only counts when it is backed by a quote that was found in the course
+            if (n && (n.basis === "material" || n.basis === "inferred") && n.source) answers[i] = n;
+          });
+          model = again.model || model;
+        }
+        console.log("[solve] second look: " + unresolved.filter(function (i) { return answers[i].basis === "material" || answers[i].basis === "inferred"; }).length + " of " + unresolved.length + " found in the course");
+      } catch (e) { console.error("Second look failed:", describe(e)); }
+    }
+
+    // still not in the material: check on the web
+    const toCheck = [];
+    answers.forEach(function (a, i) { if (a.basis === "general" || a.basis === "uncertain") toCheck.push(i); });
+    for (let from = 0; from < toCheck.length; from += SOLVE_GROUP) {
+      const ids = toCheck.slice(from, from + SOLVE_GROUP);
+      try {
+        const web = await webCheck(ids.map(function (i) { return questions[i]; }));
+        ids.forEach(function (i, k) {
+          const w = web.results[k], a = answers[i];
+          if (!w || w.unsure) return;
+          if (a.options.length) { a.optionIndex = w.idx; a.answer = a.options[w.idx]; }
+          else if (w.text) { a.answer = w.text; }
+          if (w.reason) a.reason = w.reason;
+          a.basis = "web"; a.confidence = "high"; a.sources = web.sources;
+        });
+      } catch (e) { console.error("Web check failed:", describe(e)); }
     }
     console.log("Solve ready from " + model + " (" + answers.length + " question(s)).");
     res.json({ course: chosen.courseTitle || chosen.name, courseId: chosen.id, switchedFrom: switchedFrom, answers: answers, model: model });
@@ -3308,6 +3536,7 @@ app.listen(PORT, HOST, function () {
   console.log("AI Lecturer server running at http://" + HOST + ":" + PORT);
   console.log(ACCESS_CODE ? "Access code is ON (daily limit " + DAILY_LIMIT + " per visitor)." : "Access code is OFF (fine on your own computer).");
   console.log("Models, in order: " + MODEL_LIST.join(" -> ") + (GROQ_KEY ? " -> " + GROQ_MODELS.map(function (m) { return "groq:" + m; }).join(" -> ") + " (last backup)" : "  (no Groq backup: add GROQ_API_KEY to use one)"));
+  console.log("Groq goes first for: " + GROQ_FIRST + (GROQ_FIRST === "light" ? " (jobs under " + LIGHT_MAX_CHARS + " characters)" : ""));
   console.log("Time limit per try: " + TIMEOUT_MS / 1000 + "s, per request: " + TOTAL_MS / 1000 + "s");
   checkGroqKey();
 });
