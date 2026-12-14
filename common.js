@@ -282,6 +282,57 @@ async function claimGuestData() {
   } catch (error) { /* they stay in this browser, and are tried again at the next login */ }
 }
 
+// ---- THE ACCESS-CODE BOX ----
+// Our own small box, not the browser's window.prompt(). The native box often leaves the Android
+// keyboard stuck open, and then the Back arrow leaves the site. Ours is part of the page:
+// after OK we blur the input (this closes the keyboard) and remove the box.
+// Requests that ask at the same moment share ONE box.
+let accessCodeBox = null;
+function askAccessCode() {
+  if (accessCodeBox) return accessCodeBox;
+  accessCodeBox = new Promise(function (resolve) {
+    const wrap = document.createElement("div");
+    wrap.setAttribute("role", "dialog");
+    wrap.setAttribute("aria-modal", "true");
+    wrap.style.cssText = "position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(8,12,30,.6);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif";
+    const card = document.createElement("form");
+    card.style.cssText = "width:min(360px,100%);background:var(--card,#fff);color:var(--ink,#1c2340);border-radius:18px;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.35)";
+    const title = document.createElement("h2");
+    title.textContent = "Enter the access code";
+    title.style.cssText = "margin:0 0 6px;font-size:1.15rem";
+    const note = document.createElement("p");
+    note.textContent = "Noveda is private for now. Type the code you were given.";
+    note.style.cssText = "margin:0 0 14px;font-size:.92rem;opacity:.75;line-height:1.4";
+    const input = document.createElement("input");
+    input.type = "text"; input.autocomplete = "off"; input.autocapitalize = "none"; input.spellcheck = false;
+    input.setAttribute("enterkeyhint", "done"); input.setAttribute("aria-label", "Access code");
+    input.style.cssText = "width:100%;box-sizing:border-box;padding:12px 14px;font-size:1.05rem;border-radius:12px;border:2px solid #8a9bff;background:transparent;color:inherit;outline:none";
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;gap:10px;justify-content:flex-end;margin-top:16px";
+    const cancel = document.createElement("button");
+    cancel.type = "button"; cancel.textContent = "Cancel";
+    cancel.style.cssText = "padding:11px 16px;border-radius:12px;border:1px solid rgba(128,128,150,.45);background:transparent;color:inherit;font:inherit;font-weight:600";
+    const ok = document.createElement("button");
+    ok.type = "submit"; ok.textContent = "OK";
+    ok.style.cssText = "padding:11px 22px;border-radius:12px;border:0;background:linear-gradient(90deg,#4f63e6,#7b5ce6);color:#fff;font:inherit;font-weight:700";
+    row.append(cancel, ok);
+    card.append(title, note, input, row);
+    wrap.append(card);
+    function finish(value) {
+      try { input.blur(); } catch (e) { /* fine */ }
+      try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) { /* fine */ }
+      wrap.remove();
+      accessCodeBox = null;
+      resolve(value);
+    }
+    card.addEventListener("submit", function (ev) { ev.preventDefault(); finish(input.value.trim() || null); });
+    cancel.addEventListener("click", function () { finish(null); });
+    document.body.append(wrap);
+    setTimeout(function () { try { input.focus(); } catch (e) { /* fine */ } }, 50);
+  });
+  return accessCodeBox;
+}
+
 // fetch() for our server. It adds the access code, and if the server asks for the
 // code (or the saved one is wrong) it asks the learner to type it once, then tries again.
 async function apiFetch(path, options) {
@@ -298,7 +349,7 @@ async function apiFetch(path, options) {
 
     // 401 = the server wants an access code
     if (window.trackEvent) window.trackEvent("code_prompt");
-    const typed = window.prompt("Enter the access code to use this site:");
+    const typed = await askAccessCode();   // our own box: the browser prompt() leaves the phone keyboard stuck
     if (!typed) return response;                       // cancelled: give back the 401
     try { localStorage.setItem(ACCESS_CODE_KEY, typed.trim()); } catch (error) { /* ignore */ }
     if (window.trackEvent) window.trackEvent("code_entered");

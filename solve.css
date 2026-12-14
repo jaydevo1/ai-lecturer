@@ -69,3 +69,7 @@ details.sv-ans > summary::-webkit-details-marker { display: none; }
 .sv-working { background: var(--card2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-family: "Cambria Math", "Segoe UI", system-ui, sans-serif; line-height: 1.6; }
 .sv-working small { display: block; color: var(--muted); font-weight: 600; margin-bottom: 4px; font-family: "Segoe UI", system-ui, sans-serif; }
 .sv-working div { overflow-wrap: anywhere; }
+
+.sv-install { margin: 12px 0; padding: 12px 14px; border: 1px dashed var(--accent); border-radius: 14px; font-size: .92rem; line-height: 1.45; }
+.sv-install p { margin: 0 0 8px; }
+.sv-install-btn { padding: 9px 16px; border: 0; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #fff; font: inherit; font-weight: 700; }

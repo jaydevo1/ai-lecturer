@@ -121,3 +121,15 @@ summary::before { color: var(--accent); }
 .tma-card { display: flex; align-items: center; gap: 12px; padding: 16px; margin-top: 16px; text-decoration: none; color: var(--ink); font-weight: 700; }
 .tma-card svg { flex: none; color: var(--accent); }
 .tma-card small { display: block; font-weight: 400; color: var(--muted); }
+
+/* ---- install button (home header), install tip (TMA page) and the how-to sheet ---- */
+.shell-install { display: inline-flex; align-items: center; gap: 5px; height: 36px; padding: 0 12px 0 9px; border-radius: 999px; border: 1.5px solid var(--accent); background: transparent; color: var(--accent); font: inherit; font-weight: 700; font-size: 0.82rem; cursor: pointer; white-space: nowrap; }
+.shell-install svg { width: 17px; height: 17px; }
+.shell-install[hidden], [data-install][hidden] { display: none !important; }
+@media (max-width: 420px) { .shell-feedback { display: none; } }
+.install-sheet { position: fixed; inset: 0; z-index: 9998; display: flex; align-items: flex-end; justify-content: center; background: rgba(8,12,30,.55); padding: 14px; }
+.install-card { width: min(420px, 100%); background: var(--card, #fff); color: var(--ink); border-radius: 18px; padding: 20px; box-shadow: 0 20px 50px rgba(0,0,0,.35); }
+.install-card h2 { margin: 0 0 8px; font-size: 1.15rem; }
+.install-card p { margin: 0 0 8px; line-height: 1.45; }
+.install-small { opacity: .7; font-size: .9rem; }
+.install-ok { margin-top: 8px; width: 100%; padding: 12px; border: 0; border-radius: 12px; background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #fff; font: inherit; font-weight: 700; }

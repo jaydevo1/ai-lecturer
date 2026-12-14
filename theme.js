@@ -19,6 +19,7 @@
     exam:    '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/>',
     quiz:    '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="m9 9 1.5 1.5L13 8"/><path d="M9 15h6"/>',
     sun:     '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    install: '<path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/>',
     moon:    '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'
   };
   function svg(name) {
@@ -31,6 +32,48 @@
     var tc = document.createElement("meta"); tc.name = "theme-color"; tc.content = "#4f63e6"; document.head.appendChild(tc);
     if ("serviceWorker" in navigator && location.protocol !== "file:") window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () { /* fine */ }); });
   } catch (e) { /* fine */ }
+
+  /* ---- INSTALL BUTTON ----
+     Chrome fires "beforeinstallprompt" once, early. We keep that event so an Install button can use it any time.
+     When there is no event (iPhone, or Chrome already showed it), the button opens a short how-to sheet.
+     Hidden when the app is already installed / opened as an app. */
+  var installEvent = null;
+  function isInstalled() {
+    try { return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true; } catch (e) { return false; }
+  }
+  window.addEventListener("beforeinstallprompt", function (ev) { ev.preventDefault(); installEvent = ev; refreshInstallUi(); });
+  window.addEventListener("appinstalled", function () { installEvent = null; try { localStorage.setItem("novedaInstalled", "1"); } catch (e) { /* fine */ } refreshInstallUi(); });
+  function wasInstalled() { try { return localStorage.getItem("novedaInstalled") === "1"; } catch (e) { return false; } }
+  function refreshInstallUi() {
+    var gone = isInstalled();
+    var els = document.querySelectorAll("[data-install]");
+    for (var i = 0; i < els.length; i++) els[i].hidden = gone;
+  }
+  function showInstallSheet() {
+    if (document.getElementById("installSheet")) return;
+    var ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    var steps = ios
+      ? "Tap the <b>Share</b> button in Safari, then <b>Add to Home Screen</b>."
+      : "Tap the <b>3-dot menu</b> in Chrome, then <b>Install app</b> (or <b>Add to Home screen</b>).";
+    var wrap = document.createElement("div");
+    wrap.id = "installSheet"; wrap.className = "install-sheet";
+    wrap.innerHTML = '<div class="install-card" role="dialog" aria-modal="true"><h2>Install Noveda</h2><p>' + steps + '</p><p class="install-small">Then Noveda opens like a normal app from your home screen.</p><button type="button" class="install-ok">Got it</button></div>';
+    wrap.addEventListener("click", function (e) { if (e.target === wrap || e.target.className === "install-ok") wrap.remove(); });
+    document.body.appendChild(wrap);
+  }
+  function doInstall() {
+    if (installEvent) {
+      var ev = installEvent; installEvent = null;
+      try { ev.prompt(); } catch (e) { showInstallSheet(); }
+      refreshInstallUi();
+    } else showInstallSheet();
+  }
+  /* any element with data-install-btn starts the install; pages can add their own (the TMA page does) */
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-install-btn]");
+    if (b) { e.preventDefault(); doInstall(); }
+  });
+  document.addEventListener("DOMContentLoaded", refreshInstallUi);
   function lastDoc() { try { return localStorage.getItem("lastDocId") || ""; } catch (e) { return ""; } }
   function hasLesson() { try { return !!sessionStorage.getItem("currentLesson"); } catch (e) { return false; } }
   function session() { try { return typeof getSession === "function" ? getSession() : null; } catch (e) { return null; } }
@@ -96,6 +139,13 @@
       fb.className = "shell-feedback"; fb.href = fbUrl; fb.target = "_blank"; fb.rel = "noopener";
       fb.textContent = "Feedback";
       tools.prepend(fb);
+    }
+    if (page === "home" && !isInstalled()) {
+      var inst = document.createElement("button");
+      inst.type = "button"; inst.className = "shell-install"; inst.setAttribute("data-install", ""); inst.setAttribute("data-install-btn", "");
+      inst.setAttribute("aria-label", "Install Noveda as an app");
+      inst.innerHTML = svg("install") + "<span>Install app</span>";
+      tools.prepend(inst);
     }
     top.append(brand, tools);
     document.body.prepend(top);
