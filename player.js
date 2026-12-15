@@ -662,9 +662,11 @@ function renderBoard(segment) {
     const chip = makeEl("button", "w-jump", "");
     chip.type = "button"; chip.hidden = true;
     const chipUpdate = function () {
-      const room = wrap.scrollHeight - wrap.clientHeight;
+      const spare = wrap.classList.contains("has-jump") ? 28 : 0;      // the room we added under the last line for the button
+      const room = wrap.scrollHeight - wrap.clientHeight - spare;
       const hiddenAbove = wrap.scrollTop > 6, hiddenBelow = room - wrap.scrollTop > 6;
       chip.hidden = !(hiddenAbove || hiddenBelow);
+      wrap.classList.toggle("has-jump", !chip.hidden);                  // extra space under the last line, so the button never covers it
       chip.textContent = hiddenAbove ? "\u2191 Earlier steps" : "\u2193 Latest";
       chip.dataset.dir = hiddenAbove ? "up" : "down";
     };
