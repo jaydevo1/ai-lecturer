@@ -151,6 +151,27 @@ function cardsButtonFor(title, nodes) {
 }
 
 
+// Method cards (how to SOLVE problems) only make sense for calculation courses: show the button for those.
+function isCalcCourse() {
+  return /(MTH|MAT|PHY|PHS|CHM|STA|ACC|BFN|ECO|EEE|MEC|ENG|CIT\s?1|math|physic|chem|statist|account|calcul|algebra|geometr|engineer)/i.test(courseName || "");
+}
+function methodsButtonFor(title, nodes) {
+  if (!isCalcCourse()) return null;
+  const button = makeEl("button", "btn secondary mini", "Method cards");
+  button.type = "button";
+  button.addEventListener("click", function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    let topics = [];
+    nodes.forEach(function (n) { topics = topics.concat(leafRefs(n)); });
+    if (topics.length === 0) return;
+    try { sessionStorage.setItem("methodCards", JSON.stringify({ docId: docId, title: title, topics: topics })); } catch (error) { /* fine */ }
+    window.location.href = "methods.html";
+  });
+  return button;
+}
+
+
 /* ---------- drawing the tree ---------- */
 function renderTopic(node, siblings) {
   const done = doneIds.includes(node.id);
@@ -171,6 +192,8 @@ function renderUnit(node) {
   summary.append(makeEl("span", "meta", doneCount + " of " + node.children.length + " generated"));
   const actions = makeEl("span", "sum-actions");
   actions.append(quizButtonFor(node.title, [node]), cardsButtonFor(node.title, [node]));
+  const methodsBtn = methodsButtonFor(node.title, [node]);
+  if (methodsBtn) actions.append(methodsBtn);
   summary.append(actions);
   details.append(summary);
 
@@ -197,6 +220,8 @@ function renderNode(node) {
   summary.append(makeEl("span", "meta", "p. " + node.page));
   const actions = makeEl("span", "sum-actions");
   actions.append(quizButtonFor(node.title, [node]), cardsButtonFor(node.title, [node]));
+  const methodsBtn = methodsButtonFor(node.title, [node]);
+  if (methodsBtn) actions.append(methodsBtn);
   summary.append(actions);
   details.append(summary);
   node.children.forEach(function (child) { details.append(renderNode(child)); });

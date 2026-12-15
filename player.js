@@ -448,16 +448,19 @@ function liveBuild(sentences) {
 }
 
 function liveShowAll() {
+  workingShowAll();
   liveItems.forEach(function (li) { li.classList.remove("pending", "now"); li.style.removeProperty("--d"); });
 }
 
 function liveHideAll() {
+  workingHide();
   if (!liveItems.length) return;
   liveItems.forEach(function (li) { li.classList.add("pending"); li.classList.remove("now"); });
 }
 
 // Called every time a new sentence starts being spoken (k = sentence number, starting at 0)
 function liveSync(k) {
+  workingSync(k);
   if (!liveItems.length || boardDotsEl.children.length) return;      // nothing to do, or the list is in pages
   if (!liveFirst.length) liveBuild(parts);
   let last = -1;
@@ -621,6 +624,14 @@ function renderBoard(segment) {
     const plan = workingPlan(segment, board);
     const lastShown = plan.last;
     const stepsAll = plan.items;
+    // Which lines are NEW in this part? The student has already seen everything up to the last part's final line.
+    // The new ones are written one by one while the lecturer talks (see workingSync), not all at once.
+    const prevKey = String(board.heading || "");
+    const prevLast = (prevKey === workingKey) ? workingLastShown : -1;
+    const freshFrom = prevLast >= lastShown ? lastShown + 1 : prevLast + 1;      // nothing new when going back
+    workingRows = [];
+    workingFresh = freshFrom;
+    workingSettle = null;
     stepsAll.forEach(function (item, index) {
       if (index > lastShown) return;
       const bits = String(item).split("|||");
@@ -631,24 +642,51 @@ function renderBoard(segment) {
       const row = makeEl("div", "w-row" + (isNow ? " now" : "") + (isFinal ? " final" : ""));
       row.append(makeEl("div", "w-math", "$\\displaystyle " + math + "$"));
       if (note) row.append(makeEl("span", "w-note", note));
+      row.dataset.final = isFinal ? "1" : "";
       wrap.append(row);
+      workingRows.push({ index: index, el: row });
     });
+    workingLastShown = lastShown;
     boardContentEl.append(wrap);
     const key = board.heading || "";
     const sameProblem = key === workingKey;
     const before = sameProblem ? workingScroll : 0;
+    if (!sameProblem) workingZoom = 1;
     workingKey = key;
     let touched = false;                                          // the student is reading back: leave the board alone
     const stopAuto = function () { touched = true; };
     wrap.addEventListener("wheel", stopAuto, { passive: true });
     wrap.addEventListener("touchstart", stopAuto, { passive: true });
     wrap.addEventListener("pointerdown", stopAuto, { passive: true });
+    // A small button for reading back: "Earlier steps" jumps to the first line, "Latest" jumps back down.
+    const chip = makeEl("button", "w-jump", "");
+    chip.type = "button"; chip.hidden = true;
+    const chipUpdate = function () {
+      const room = wrap.scrollHeight - wrap.clientHeight;
+      const hiddenAbove = wrap.scrollTop > 6, hiddenBelow = room - wrap.scrollTop > 6;
+      chip.hidden = !(hiddenAbove || hiddenBelow);
+      chip.textContent = hiddenAbove ? "\u2191 Earlier steps" : "\u2193 Latest";
+      chip.dataset.dir = hiddenAbove ? "up" : "down";
+    };
+    chip.addEventListener("click", function () {
+      touched = true;                                              // the student is in charge now
+      wrap.scrollTo({ top: chip.dataset.dir === "up" ? 0 : wrap.scrollHeight, behavior: "smooth" });
+    });
+    boardContentEl.append(chip);
     wrap.addEventListener("scroll", function () {                   // fade only the lines that are hidden above
       wrap.classList.toggle("is-full", wrap.scrollTop > 2);
       if (touched) workingScroll = wrap.scrollTop;
+      chipUpdate();
     }, { passive: true });
+    [300, 800, 1600].forEach(function (ms) { setTimeout(chipUpdate, ms); });
+    wrap.style.setProperty("--wz", String(sameProblem ? workingZoom : 1));   // writing size, kept while the same problem goes on
     const settle = function () {
       if (touched) return;
+      // Too tall by a little? Write a bit smaller first, so the first line stays on the board. Scroll only if it still does not fit.
+      for (const z of [0.92, 0.85, 0.78, 0.7]) {
+        if (wrap.scrollHeight - wrap.clientHeight <= 2) break;
+        if (z < workingZoom) { workingZoom = z; wrap.style.setProperty("--wz", String(z)); }
+      }
       wrap.scrollTop = before;                                   // where the board was a moment ago
       const room = wrap.scrollHeight - wrap.clientHeight;
       if (room > 2) {
@@ -658,6 +696,7 @@ function renderBoard(segment) {
         workingScroll = 0;
       }
     };
+    workingSettle = function () { settle(); [450, 1200].forEach(function (ms) { setTimeout(settle, ms); }); [500, 1300].forEach(function (ms) { setTimeout(chipUpdate, ms); }); };
     requestAnimationFrame(settle);
     [450, 1200].forEach(function (ms) { setTimeout(settle, ms); });     // KaTeX changes the height when it finishes drawing
   }
@@ -713,7 +752,43 @@ function renderBoard(segment) {
 const boardDotsEl = document.getElementById("boardDots");
 let pageTimer = 0;
 let pageSeq = 0;
-let workingKey = "", workingScroll = 0;      // remembers the working board so older lines slide up smoothly
+let workingKey = "", workingScroll = 0, workingZoom = 1;
+let workingRows = [], workingFresh = 0, workingLastShown = -1, workingSettle = null;
+
+// Working board, line by line: the new lines of a part are hidden when the lecturer starts to speak (except the first),
+// and written one by one as the sentences go by. So step 4 never shows while he is still on step 1.
+function workingHide() {
+  workingRows.forEach(function (r) { if (r.index > workingFresh) { r.el.classList.add("pending"); r.el.classList.remove("now", "final"); } });
+  workingRows.forEach(function (r) { if (r.index === workingFresh) r.el.classList.remove("now", "final"); });
+  const shown = workingRows.filter(function (r) { return !r.el.classList.contains("pending"); });
+  if (shown.length) shown[shown.length - 1].el.classList.add("now");
+}
+function workingShowAll() {
+  let changed = false;
+  workingRows.forEach(function (r) { if (r.el.classList.contains("pending")) { r.el.classList.remove("pending"); changed = true; } });
+  const last = workingRows[workingRows.length - 1];
+  if (last) {
+    workingRows.forEach(function (r) { r.el.classList.toggle("now", r === last); });
+    last.el.classList.toggle("final", last.el.dataset.final === "1");
+  }
+  if (changed && workingSettle) workingSettle();
+}
+function workingSync(k) {
+  const pending = workingRows.filter(function (r) { return r.index >= workingFresh; });
+  if (pending.length < 2 || !workingRows.some(function (r) { return r.el.classList.contains("pending"); })) return;
+  const n = Math.max(1, parts.length);
+  let changed = false, newest = null;
+  pending.forEach(function (r, f) {
+    if (Math.floor((f * n) / pending.length) <= k && r.el.classList.contains("pending")) { r.el.classList.remove("pending"); changed = true; newest = r; }
+  });
+  if (!changed) return;
+  workingRows.forEach(function (r) { r.el.classList.remove("now", "final"); });
+  const shown = workingRows.filter(function (r) { return !r.el.classList.contains("pending"); });
+  const lastRow = shown[shown.length - 1];
+  lastRow.el.classList.add("now");
+  if (lastRow === workingRows[workingRows.length - 1] && lastRow.el.dataset.final === "1") lastRow.el.classList.add("final");
+  if (workingSettle) workingSettle();
+}      // remembers the working board so older lines slide up smoothly
 
 function boardFits() { return boardContentEl.scrollHeight <= boardContentEl.clientHeight + 2; }
 
