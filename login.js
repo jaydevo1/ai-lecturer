@@ -17,6 +17,12 @@ const formCard = document.getElementById("formCard");
 
 let mode = "login";      // "login" or "signup"
 
+// Where to go after logging in: the page the person came from (only our own simple page names are allowed)
+function nextPage(forced) {
+  const next = forced || new URLSearchParams(location.search).get("next") || "";
+  return /^[A-Za-z0-9_-]+\.html(\?[A-Za-z0-9_=&%.,:-]*)?$/.test(next) && !/^login\.html/i.test(next) ? next : "generate.html";
+}
+
 function showStatus(text, isError) {
   authStatus.textContent = text;
   authStatus.classList.toggle("is-error", Boolean(isError));
@@ -76,7 +82,7 @@ authForm.addEventListener("submit", async function (event) {
     }
     showStatus("Done! Moving your saved material to your account...", false);
     await claimGuestData();                  // PDFs and progress this browser already had
-    window.location.href = "generate.html";
+    window.location.href = nextPage();
   } catch (error) {
     showStatus(error.message, true);
     authBtn.disabled = false;
@@ -94,5 +100,45 @@ if (session && session.user) {
     window.location.reload();
   });
 }
+
+if (new URLSearchParams(location.search).get("mode") === "signup") setMode("signup");
+
+// ---- Continue with Google ----
+document.getElementById("googleBtn").addEventListener("click", function () {
+  if (!accountsReady()) { showStatus("Accounts are not set up yet.", true); return; }
+  authGoogle(new URLSearchParams(location.search).get("next") || "generate.html");
+});
+
+// Google sends the person back here with the login pass in the address (after the # sign). Finish the login.
+async function finishGoogleLogin() {
+  const h = new URLSearchParams(location.hash.replace(/^#/, ""));
+  if (h.get("error_description") || h.get("error")) {
+    showStatus("Google sign-in did not work: " + (h.get("error_description") || h.get("error")).replace(/\+/g, " "), true);
+    history.replaceState(null, "", location.pathname + location.search);
+    return;
+  }
+  const token = h.get("access_token");
+  if (!token) return;
+  formCard.hidden = false; alreadyCard.hidden = true;
+  showStatus("Signing you in with Google...", false);
+  try {
+    const response = await fetch(APP_CONFIG.supabaseUrl + "/auth/v1/user", { headers: { apikey: APP_CONFIG.supabaseKey, Authorization: "Bearer " + token } });
+    const user = await response.json();
+    if (!response.ok || !user.id) throw new Error("Could not read your Google account. Try again.");
+    const meta = user.user_metadata || {};
+    saveSession({
+      access_token: token, refresh_token: h.get("refresh_token"),
+      expires_at: Date.now() + (Number(h.get("expires_in")) || 3600) * 1000,
+      user: { id: user.id, email: user.email, name: meta.name || meta.full_name || "" }
+    });
+    history.replaceState(null, "", location.pathname + location.search);
+    showStatus("Done! Moving your saved material to your account...", false);
+    await claimGuestData();
+    let next = "";
+    try { next = sessionStorage.getItem("noveda_next") || ""; sessionStorage.removeItem("noveda_next"); } catch (e) { /* fine */ }
+    window.location.href = nextPage(next);
+  } catch (error) { showStatus(error.message, true); }
+}
+finishGoogleLogin();
 
 if (!accountsReady()) showStatus("Accounts are not set up yet. You can still continue as a guest.", true);

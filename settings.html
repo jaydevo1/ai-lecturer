@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Settings | Noveda</title>
+  <link rel="icon" type="image/svg+xml" href="images/noveda-icon.svg">
+  <link rel="apple-touch-icon" href="images/noveda-180.png">
+  <link rel="stylesheet" href="generate.css">
+  <link rel="stylesheet" href="theme.css">
+  <script src="theme.js"></script>
+</head>
+<body data-nav="settings">
+  <main class="page">
+    <h1>Settings</h1>
+
+    <!-- Account: filled in by settings.js (logged in or guest) -->
+    <section class="card" id="accountCard">
+      <h2>Your account</h2>
+      <div id="accountBody"></div>
+    </section>
+
+    <!-- What you can do today -->
+    <section class="card" id="usageCard" hidden>
+      <h2>Today's use</h2>
+      <div id="trialNote" class="set-trial" hidden></div>
+      <div id="usageList"></div>
+      <p class="hint" id="usageHint"></p>
+    </section>
+
+    <section class="card">
+      <h2>Appearance</h2>
+      <div class="set-row"><span>Colour mode</span>
+        <div class="set-seg"><button type="button" id="lightBtn">Light</button><button type="button" id="darkBtn">Dark</button></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Help</h2>
+      <a class="set-btn" href="generate.html?tour=1">Show the quick tour</a>
+      <button class="set-btn" type="button" data-install-btn>Install Noveda as an app</button>
+      <a class="set-btn" id="feedbackLink" href="#" target="_blank" rel="noopener" hidden>Send feedback</a>
+    </section>
+
+    <p class="hint" style="text-align:center">Noveda is an independent study tool. Not affiliated with NOUN.</p>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="track.js"></script>
+  <script src="common.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

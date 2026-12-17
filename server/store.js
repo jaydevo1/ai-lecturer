@@ -266,6 +266,29 @@ module.exports = function createStore(options) {
       const rows = await rest("GET", "progress", "user_id=" + eq(userId) + "&doc_id=" + eq(docId) + "&select=section_id&limit=2000");
       return (rows || []).map(function (r) { return r.section_id; });
     },
+    // Daily usage counts (for the free limits). One row per account, day and feature.
+    usageLoad: async function (userId, day) {
+      const rows = await rest("GET", "usage_daily", "user_id=" + eq(userId) + "&day=" + eq(day) + "&select=feature,count&limit=50");
+      const counts = {};
+      (rows || []).forEach(function (r) { counts[r.feature] = Number(r.count) || 0; });
+      return counts;
+    },
+    usageSave: async function (userId, day, feature, count) {
+      await rest("POST", "usage_daily", "on_conflict=user_id,day,feature", { user_id: userId, day: day, feature: feature, count: count }, "resolution=merge-duplicates,return=minimal");
+    },
+    // Welcome trial: one row per device (see server.js, trialFor)
+    trialLoad: async function (deviceId) {
+      const rows = await rest("GET", "device_trials", "device_id=" + eq(deviceId) + "&select=started_at&limit=1");
+      return rows && rows[0] ? { startedAt: Date.parse(rows[0].started_at) || 0 } : null;
+    },
+    trialSave: async function (t) {
+      await rest("POST", "device_trials", "on_conflict=device_id",
+        { device_id: t.deviceId, ip: String(t.ip || "").slice(0, 60), user_id: t.userId, started_at: new Date(t.startedAt).toISOString() }, "resolution=ignore-duplicates,return=minimal");
+    },
+    trialIpCount: async function (ip, sinceMs) {
+      const rows = await rest("GET", "device_trials", "ip=" + eq(ip) + "&started_at=gte." + encodeURIComponent(new Date(sinceMs).toISOString()) + "&select=device_id&limit=50");
+      return (rows || []).length;
+    },
     progressMark: async function (userId, docId, sectionIds) {
       const rows = sectionIds.map(function (s) { return { user_id: userId, doc_id: docId, section_id: String(s).slice(0, 80) }; });
       if (rows.length === 0) return;
@@ -306,6 +329,11 @@ module.exports = function createStore(options) {
     voiceGet: backend.voiceGet,
     listAll: disk.listAll,
     accounts: accounts,
+    usageLoad: online ? accounts.usageLoad : async function () { return {}; },
+    usageSave: online ? accounts.usageSave : async function () { /* own computer: nothing to save */ },
+    trialLoad: online ? accounts.trialLoad : async function () { return null; },
+    trialSave: online ? accounts.trialSave : async function () { /* own computer */ },
+    trialIpCount: online ? accounts.trialIpCount : async function () { return 0; },
     ensureBucket: ensureBucket
   };
 };

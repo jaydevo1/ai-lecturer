@@ -29,6 +29,7 @@ const S = { fill: [], mcq: [], tf: [] };            // loaded questions per kind
 const T = { fill: 0, mcq: 0, tf: 0 };               // how many we plan per kind
 const D = { fill: false, mcq: false, tf: false };   // that stream has stopped
 let slots = [];                                     // shuffled order of kinds
+let examRunKey = "";                                 // one id per exam practice, so the server counts it as ONE try
 let runId = 0, pageNo = 0, secondsLeft = 0, timerId = null, started = 0, finished = false;
 
 /* ---------- marking (same rules as the Exam Cards) ---------- */
@@ -255,7 +256,7 @@ async function loadCards(run) {
   while ((S.fill.length < T.fill || S.tf.length < T.tf) && round < maxRounds && run === runId) {
     try {
       const data = await postJson("/api/cards", {
-        docId: setup.docId, title: setup.title, sections: setup.topics, round: round,
+        examRun: examRunKey, docId: setup.docId, title: setup.title, sections: setup.topics, round: round,
         avoid: S.fill.slice(-30).map(function (c) { return c.sentence || c.text; }), count: 10
       });
       if (run !== runId) return;
@@ -300,7 +301,7 @@ async function loadMcq(run) {
     try {
       const prefs = setup.prefs || {};
       const data = await postJson("/api/quiz", {
-        lessonTitle: setup.title, docId: setup.docId,
+        examRun: examRunKey, lessonTitle: setup.title, docId: setup.docId,
         sections: slice(setup.topics, b, batches).map(function (r) { return { sectionId: r.sectionId, part: r.part }; }),
         count: want, round: Math.floor(b / Math.max(1, setup.topics.length)),
         avoid: S.mcq.slice(-50).map(function (q) { return q.text; }),
@@ -327,6 +328,7 @@ async function loadMcq(run) {
 async function startExam() {
   if (!setup) return;
   runId++;
+  examRunKey = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
   const run = runId;
   const m = MODES[mode];
   const mix = m.mix;

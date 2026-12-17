@@ -124,6 +124,21 @@ function buildApproachPicker(selectEl) {
    ========================================================= */
 const SESSION_KEY = "lecturerSession";
 
+// A random id for THIS phone or computer (kept in the browser). The server uses it, with the network address,
+// to give each new device its welcome trial only once, whichever email is used on it.
+function getDeviceId() {
+  try {
+    let id = localStorage.getItem("noveda_device") || "";
+    if (!/^[A-Za-z0-9_-]{16,64}$/.test(id)) {
+      const bytes = new Uint8Array(18);
+      (window.crypto || window.msCrypto).getRandomValues(bytes);
+      id = Array.from(bytes, function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+      localStorage.setItem("noveda_device", id);
+    }
+    return id;
+  } catch (error) { return ""; }
+}
+
 function accountsReady() { return Boolean(APP_CONFIG.supabaseUrl && APP_CONFIG.supabaseKey); }
 function getSession() {
   try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch (error) { return null; }
@@ -172,7 +187,7 @@ function sessionFromResponse(data, fallbackName) {
     access_token: data.access_token,
     refresh_token: data.refresh_token,
     expires_at: Date.now() + (Number(data.expires_in) || 3600) * 1000,
-    user: { id: user.id, email: user.email, name: meta.name || fallbackName || "" }
+    user: { id: user.id, email: user.email, name: meta.name || meta.full_name || fallbackName || "" }
   };
 }
 
@@ -216,6 +231,15 @@ async function authSetPassword(newPassword, token) {
   return data;
 }
 
+// "Continue with Google": sends the person to Google through Supabase, which brings them back to login.html.
+// (Needs the Google provider switched on in Supabase, see the setup steps.)
+function authGoogle(nextPageName) {
+  if (!accountsReady()) throw new Error("Accounts are not set up yet.");
+  try { sessionStorage.setItem("noveda_next", nextPageName || "generate.html"); } catch (error) { /* fine */ }
+  const back = location.origin + location.pathname.replace(/[^\/]*$/, "") + "login.html";
+  location.href = APP_CONFIG.supabaseUrl + "/auth/v1/authorize?provider=google&redirect_to=" + encodeURIComponent(back);
+}
+
 async function authLogOut() {
   const session = getSession();
   clearSession();
@@ -253,10 +277,12 @@ function renderAccountBar(container) {
     out.addEventListener("click", async function () { await authLogOut(); window.location.reload(); });
     container.append(text, out);
   } else {
-    text.textContent = "Guest mode: your PDFs and progress stay only in this browser.";
+    text.textContent = "You are browsing as a guest. Create a free account to upload, learn and practise.";
     const link = document.createElement("a");
-    link.className = "account-link"; link.href = "login.html"; link.textContent = "Log in or create an account";
-    container.append(text, link);
+    link.className = "account-link"; link.href = "login.html?mode=signup"; link.textContent = "Create free account";
+    const link2 = document.createElement("a");
+    link2.className = "account-link"; link2.href = "login.html"; link2.textContent = "Log in";
+    container.append(text, link, link2);
   }
   container.hidden = false;
 }
@@ -333,18 +359,81 @@ function askAccessCode() {
   return accessCodeBox;
 }
 
+// ---- WHICH ACTIONS NEED AN ACCOUNT ----
+// Everything that calls the AI (and so costs money). Browsing, reading saved lessons and the sample stay open.
+const NEEDS_ACCOUNT = ["/api/upload", "/api/lesson", "/api/ask", "/api/solve", "/api/cards", "/api/methods", "/api/quiz", "/api/voice", "/api/tts"];
+
+// ---- THE "CREATE FREE ACCOUNT" POP-UP ----
+// Shown when a guest taps an action, and once when a guest opens Home. "Later" closes it.
+let signupBox = null;
+function showSignupPrompt(reason) {
+  if (signupBox || !accountsReady() || getSession()) return;
+  const wrap = document.createElement("div");
+  signupBox = wrap;
+  wrap.setAttribute("role", "dialog");
+  wrap.setAttribute("aria-modal", "true");
+  wrap.style.cssText = "position:fixed;inset:0;z-index:99998;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(8,12,30,.62);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif";
+  const card = document.createElement("div");
+  card.style.cssText = "width:min(380px,100%);background:var(--card,#fff);color:var(--ink,#1c2340);border-radius:18px;padding:22px;box-shadow:0 20px 50px rgba(0,0,0,.35)";
+  const title = document.createElement("h2");
+  title.style.cssText = "margin:0 0 6px;font-size:1.2rem";
+  title.textContent = reason === "expired" ? "Please log in again" : (reason === "action" ? "Create a free account to continue" : "Welcome to Noveda");
+  const note = document.createElement("p");
+  note.style.cssText = "margin:0 0 16px;font-size:.95rem;opacity:.8;line-height:1.45";
+  note.textContent = reason === "expired" ? "Your login ended. Log in to carry on where you stopped."
+    : "It's free to start. An account saves your courses and progress, and works on any phone or computer.";
+  const page = encodeURIComponent((location.pathname.split("/").pop() || "generate.html") + location.search);
+  function button(label, href, primary) {
+    const a = document.createElement("a");
+    a.href = href; a.textContent = label;
+    a.style.cssText = "display:block;text-align:center;text-decoration:none;padding:12px 16px;border-radius:12px;font-weight:700;font-size:1rem;margin-top:10px;" +
+      (primary ? "background:linear-gradient(90deg,#4f63e6,#7b5ce6);color:#fff;border:0" : "background:transparent;color:inherit;border:1px solid rgba(128,128,150,.45)");
+    return a;
+  }
+  const later = document.createElement("button");
+  later.type = "button"; later.textContent = "Later";
+  later.style.cssText = "display:block;width:100%;margin-top:10px;padding:10px;background:transparent;border:0;color:inherit;opacity:.7;font:inherit;font-weight:600;cursor:pointer";
+  function close() { wrap.remove(); signupBox = null; }
+  later.addEventListener("click", close);
+  wrap.addEventListener("click", function (e) { if (e.target === wrap) close(); });
+  card.append(title, note, button("Create free account", "login.html?mode=signup&next=" + page, true), button("Log in", "login.html?next=" + page, false), later);
+  wrap.append(card);
+  document.body.append(wrap);
+}
+
+// Home calls this: a gentle welcome pop-up, once per visit, for guests only (after the quick tour is done)
+function maybeWelcomePrompt() {
+  try {
+    if (getSession() || !accountsReady()) return;
+    if (localStorage.getItem("noveda_tour_done") !== "1") return;     // the tour runs first on a brand-new device
+    if (sessionStorage.getItem("noveda_welcome_shown")) return;
+    sessionStorage.setItem("noveda_welcome_shown", "1");
+  } catch (e) { return; }
+  setTimeout(function () { showSignupPrompt("welcome"); }, 1200);
+}
+
 // fetch() for our server. It adds the access code, and if the server asks for the
 // code (or the saved one is wrong) it asks the learner to type it once, then tries again.
 async function apiFetch(path, options) {
   options = options || {};
+  // Actions that use the AI need an account. Guests can still look around the whole site.
+  const isAction = String(options.method || "GET").toUpperCase() === "POST" && NEEDS_ACCOUNT.some(function (p) { return path === p || path.indexOf(p + "?") === 0; });
+  if (isAction && accountsReady() && !getSession()) {
+    showSignupPrompt("action");
+    return new Response(JSON.stringify({ error: "Please create a free account (or log in) to do this.", needLogin: true }), { status: 403, headers: { "Content-Type": "application/json" } });
+  }
   for (let attempt = 0; attempt < 2; attempt++) {
     let code = "";
     try { code = localStorage.getItem(ACCESS_CODE_KEY) || ""; } catch (error) { code = ""; }
 
     const token = await getAccessToken();
-    const headers = Object.assign({}, options.headers, code ? { "x-access-code": code } : {}, token ? { Authorization: "Bearer " + token } : {});
+    const deviceId = getDeviceId();
+    const headers = Object.assign({}, options.headers, code ? { "x-access-code": code } : {}, token ? { Authorization: "Bearer " + token } : {}, deviceId ? { "x-device-id": deviceId } : {});
     const response = await fetch(SERVER_URL + path, Object.assign({}, options, { headers: headers }));
 
+    if (response.status === 403) {
+      try { const info = await response.clone().json(); if (info && info.needLogin) { clearSession(); showSignupPrompt("expired"); } } catch (e) { /* not our message */ }
+    }
     if (response.status !== 401) return response;
 
     // 401 = the server wants an access code

@@ -93,6 +93,6 @@
     const st = document.createElement("style"); st.textContent = css; document.head.append(st);
     main.append(link);
     let seen = false; try { seen = localStorage.getItem(FLAG) === "1"; } catch (e) { /* fine */ }
-    if (!seen) setTimeout(start, 1200);
+    if (!seen || /[?&]tour=1/.test(location.search)) setTimeout(start, 1200);
   });
 })();

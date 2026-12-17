@@ -51,3 +51,33 @@ alter table cache enable row level security;
 insert into storage.buckets (id, name, public)
 values ('pdfs', 'pdfs', false)
 on conflict (id) do nothing;
+
+
+-- =========================================================
+-- DAILY FREE LIMITS (added 17 Dec): how many tries an account used today, per feature
+-- Run this part once in Supabase > SQL Editor. Safe to run again.
+-- =========================================================
+create table if not exists usage_daily (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  day date not null,
+  feature text not null,
+  count int not null default 0,
+  primary key (user_id, day, feature)
+);
+alter table usage_daily enable row level security;
+grant all on table usage_daily to service_role;
+
+
+-- =========================================================
+-- WELCOME TRIAL (added 17 Dec): each new device gets higher limits for a few days, once
+-- Run this part once in Supabase > SQL Editor. Safe to run again.
+-- =========================================================
+create table if not exists device_trials (
+  device_id text primary key,
+  ip text,
+  user_id uuid,
+  started_at timestamptz default now()
+);
+create index if not exists device_trials_ip_idx on device_trials (ip, started_at);
+alter table device_trials enable row level security;
+grant all on table device_trials to service_role;

@@ -125,7 +125,9 @@
         try { await authLogOut(); } catch (e) { /* fine */ }
         window.location.href = "generate.html";
       });
-      menu.append(who, out);
+      var settingsLink = document.createElement("a");
+      settingsLink.href = "settings.html"; settingsLink.textContent = "Settings"; settingsLink.className = "shell-menu-link";
+      menu.append(who, settingsLink, out);
       avatar.addEventListener("click", function (ev) { ev.stopPropagation(); menu.hidden = !menu.hidden; });
       document.addEventListener("click", function () { menu.hidden = true; });
       tools.append(toggle, avatar, menu);

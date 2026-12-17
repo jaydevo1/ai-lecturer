@@ -213,4 +213,5 @@ async function loadSavedMaterial() {
 }
 
 renderAccountBar(document.getElementById("accountBar"));
+maybeWelcomePrompt();
 loadSavedMaterial();

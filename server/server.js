@@ -134,6 +134,141 @@ app.use("/api", async function (req, res, next) {
   next();
 });
 
+// ---- Gate 3: AI actions need a logged-in account ----
+// Everything that calls the AI costs money, so a visitor with no valid login is refused.
+// On by default whenever accounts (Supabase) are connected. Turn it off with REQUIRE_LOGIN=0 on Render.
+// REQUIRE_LOGIN=1 forces it on (also useful for testing on your own computer).
+const LOGIN_ONLY = ["/lesson", "/ask", "/quiz", "/cards", "/methods", "/upload", "/solve", "/voice", "/tts"];
+app.use("/api", function (req, res, next) {
+  if (req.method !== "POST" || LOGIN_ONLY.indexOf(req.path) === -1) return next();
+  const flag = String(process.env.REQUIRE_LOGIN || "").trim();
+  const required = flag === "1" || (flag !== "0" && store.online);
+  if (!required || req.user) return next();
+  return res.status(403).json({ error: "Please create a free account (or log in) to do this.", needLogin: true });
+});
+
+
+// ---- Daily free limits per account ----
+// Each AI action that really needs the AI (NOT one already saved/cached) uses one of the account's free tries for the day.
+// Limits can be changed on Render without code: FREE_LIMITS={"lesson":5,"quiz":4}  (only the ones you list change).
+// UNLIMITED_EMAILS=you@example.com,friend@example.com  = no limits for these accounts (for you while testing).
+// DAILY_LIMITS=0 switches the limits off. They count per account, per day, using Nigeria time (reset at midnight).
+const FREE_LIMITS = Object.assign({ lesson: 3, ask: 10, quiz: 3, cards: 3, methods: 2, upload: 1, solve: 1, exam: 1 }, (function () {
+  try { return JSON.parse(process.env.FREE_LIMITS || "{}"); } catch (e) { console.error("FREE_LIMITS is not valid JSON, using the defaults."); return {}; }
+})());
+const LIMIT_NAMES = { lesson: "new lessons", ask: "questions to the lecturer", quiz: "quizzes", cards: "summary-card sets", methods: "method-card sets", upload: "course uploads", solve: "TMA helper sessions", exam: "exam practices" };
+const UNLIMITED_EMAILS = String(process.env.UNLIMITED_EMAILS || "").toLowerCase().split(",").map(function (e) { return e.trim(); }).filter(Boolean);
+// ---- Welcome trial: a new DEVICE gets higher daily limits for a few days, once ----
+// Tied to the device (a random id kept in the browser) and NOT to the email, so extra emails on the same phone do not
+// get another trial. The network address (IP) is only a soft guard: Nigerian mobile networks share one address between many
+// phones, so we never block by IP alone. We only stop one address from starting too many trials in a day.
+// TRIAL_DAYS=3, TRIAL_PER_IP=6, TRIAL_LIMITS={"lesson":15,...}, WELCOME_TRIAL=0 switches the trial off.
+const TRIAL_DAYS = Number(process.env.TRIAL_DAYS) || 3;
+const TRIAL_PER_IP = Number(process.env.TRIAL_PER_IP) || 6;
+const TRIAL_LIMITS = Object.assign({ lesson: 15, ask: 40, quiz: 10, cards: 10, methods: 6, upload: 3, solve: 3, exam: 3 }, (function () {
+  try { return JSON.parse(process.env.TRIAL_LIMITS || "{}"); } catch (e) { console.error("TRIAL_LIMITS is not valid JSON, using the defaults."); return {}; }
+})());
+const trialCache = new Map();       // deviceId -> { startedAt } or { none: true, until }
+let trialWarned = false;
+
+async function trialFor(req) {
+  if (String(process.env.WELCOME_TRIAL || "").trim() === "0") return null;
+  const deviceId = String(req.get("x-device-id") || "");
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(deviceId)) return null;
+  const now = Date.now();
+  let hit = trialCache.get(deviceId);
+  if (hit && hit.none && hit.until > now) return null;
+  if (!hit || hit.none) {
+    hit = null;
+    try { const row = await store.trialLoad(deviceId); if (row) hit = { startedAt: row.startedAt }; }
+    catch (e) { if (!trialWarned) { trialWarned = true; console.error("[trial] Could not read device_trials (did you run the new SQL?): " + e.message); } }
+    if (!hit) {
+      // First time we see this device: start its trial, unless this address already started too many today
+      let tooMany = false;
+      try { tooMany = (await store.trialIpCount(req.ip, now - 86400000)) >= TRIAL_PER_IP; } catch (e) { /* count as fine */ }
+      if (tooMany) { trialCache.set(deviceId, { none: true, until: now + 3600000 }); return null; }
+      hit = { startedAt: now };
+      try { await store.trialSave({ deviceId: deviceId, ip: req.ip, userId: req.user ? req.user.id : null, startedAt: now }); } catch (e) { /* memory copy still works */ }
+    }
+    if (trialCache.size > 20000) trialCache.clear();
+    trialCache.set(deviceId, hit);
+  }
+  const endsAt = hit.startedAt + TRIAL_DAYS * 86400000;
+  if (now >= endsAt) return null;
+  return { endsAt: endsAt, daysLeft: Math.max(1, Math.ceil((endsAt - now) / 86400000)) };
+}
+
+const usageCache = new Map();       // "userId|day" -> { counts: {...} }
+const examRunsSeen = new Set();     // one exam practice makes many requests but uses only ONE try
+let usageWarned = false;
+
+function limitDay() { return new Date(Date.now() + 3600000).toISOString().slice(0, 10); }   // Nigeria is UTC+1
+function limitsOn() {
+  const flag = String(process.env.DAILY_LIMITS || "").trim();
+  return flag === "1" || (flag !== "0" && store.online);
+}
+function isUnlimited(user) { return Boolean(user && user.email && UNLIMITED_EMAILS.indexOf(user.email.toLowerCase()) !== -1); }
+
+async function usageFor(userId) {
+  const day = limitDay();
+  const key = userId + "|" + day;
+  let entry = usageCache.get(key);
+  if (!entry) {
+    if (usageCache.size > 5000) usageCache.clear();
+    entry = { counts: {} };
+    try { entry.counts = await store.usageLoad(userId, day); }
+    catch (e) {
+      if (!usageWarned) { usageWarned = true; console.error("[limits] Could not read usage_daily (did you run the new SQL in Supabase?). Counting in memory only: " + e.message); }
+    }
+    usageCache.set(key, entry);
+  }
+  return { key: key, day: day, entry: entry };
+}
+
+async function takeQuota(req, res, feature) {
+  if (!req.user || !limitsOn() || isUnlimited(req.user)) return true;
+  const examRun = String((req.body && req.body.examRun) || "").slice(0, 40);
+  let examKey = "";
+  if (examRun && (feature === "cards" || feature === "quiz")) {
+    feature = "exam";
+    examKey = req.user.id + "|" + examRun;
+    if (examRunsSeen.has(examKey)) return true;          // same exam practice: already paid for
+  }
+  const trial = await trialFor(req);
+  const limit = trial && typeof TRIAL_LIMITS[feature] === "number" ? TRIAL_LIMITS[feature] : FREE_LIMITS[feature];
+  if (!(limit >= 0)) return true;
+  const u = await usageFor(req.user.id);
+  const used = u.entry.counts[feature] || 0;
+  if (used >= limit) {
+    res.status(429).json({
+      error: "You have used your " + limit + " free " + (LIMIT_NAMES[feature] || feature) + " for today. They reset at midnight (Nigeria time). Cached lessons you opened before stay free.",
+      limitReached: true, feature: feature, limit: limit, used: used
+    });
+    return false;
+  }
+  u.entry.counts[feature] = used + 1;
+  if (examKey) examRunsSeen.add(examKey);
+  store.usageSave(req.user.id, u.day, feature, used + 1).catch(function () { /* memory copy still counts */ });
+  // If the request fails (Google busy, bad input), give the try back: the student got nothing
+  res.on("finish", function () {
+    if (res.statusCode >= 400 && res.statusCode !== 429) {
+      u.entry.counts[feature] = Math.max(0, (u.entry.counts[feature] || 1) - 1);
+      if (examKey) examRunsSeen.delete(examKey);
+      store.usageSave(req.user.id, u.day, feature, u.entry.counts[feature]).catch(function () { /* fine */ });
+    }
+  });
+  return true;
+}
+
+// What has this account used today? (for a future "2 of 3 lessons left" display)
+app.get("/api/usage", async function (req, res) {
+  if (!req.user) return res.status(401).json({ error: "Log in first." });
+  const u = await usageFor(req.user.id);
+  const trial = limitsOn() && !isUnlimited(req.user) ? await trialFor(req) : null;
+  const limits = isUnlimited(req.user) || !limitsOn() ? null : Object.assign({}, FREE_LIMITS, trial ? TRIAL_LIMITS : {});
+  res.json({ day: u.day, limits: limits, used: u.entry.counts, trial: trial ? { active: true, daysLeft: trial.daysLeft, endsAt: trial.endsAt } : { active: false } });
+});
+
 
 /* ---------------------------------------------------------
    3. THE SHAPES OF DATA WE ASK GEMINI FOR
@@ -2287,6 +2422,8 @@ app.post("/api/upload", async function (req, res) {
       }
     }
 
+    if (!(await takeQuota(req, res, "upload"))) return;     // (a file someone already uploaded was reused above and cost nothing)
+
     let pages;
     let docName;
 
@@ -2509,6 +2646,7 @@ app.post("/api/lesson", async function (req, res) {
     console.log("Served from the saved lessons (no Gemini request used).");
     return res.json(Object.assign({}, saved, meta, { cached: true }));
   }
+  if (!(await takeQuota(req, res, "lesson"))) return;
 
   try {
     const out = await runWithFallback({
@@ -2609,6 +2747,7 @@ app.post("/api/ask", async function (req, res) {
   const key = cacheKey(["ask", mode, level, difficulty, lessonTitle, nowTeaching, question]);
   const saved = await readCache(key);
   if (saved) return res.json(Object.assign({}, saved, { cached: true }));
+  if (!(await takeQuota(req, res, "ask"))) return;
 
   try {
     const out = await runWithFallback({
@@ -2894,6 +3033,7 @@ async function webCheck(questions) {
 }
 
 app.post("/api/solve", async function (req, res) {
+  if (!(await takeQuota(req, res, "solve"))) return;
   try {
     const doc = await loadDoc(req.body.docId);
     if (!doc) return res.status(404).json({ error: "Choose one of your courses first." });
@@ -3394,6 +3534,7 @@ app.post("/api/cards", async function (req, res) {
   const key = cacheKey(["cards6", title, sourceText, String(count), String(round), avoid.join("|")]);
   const saved = await readCache(key);
   if (saved) return res.json(Object.assign({}, saved, { cached: true }));
+  if (!(await takeQuota(req, res, "cards"))) return;
 
   const prompt =
     "Unit: " + title + "\nMake " + (count + 8) + " cards." +
@@ -3528,6 +3669,7 @@ app.post("/api/methods", async function (req, res) {
   const key = cacheKey(["methods1", title, sourceText, String(round)]);
   const saved = await readCache(key);
   if (saved) return res.json(Object.assign({}, saved, { cached: true }));
+  if (!(await takeQuota(req, res, "methods"))) return;
 
   try {
     const out = await runWithFallback({
@@ -3595,6 +3737,7 @@ app.post("/api/quiz", async function (req, res) {
   const key = cacheKey(["quiz", level, difficulty, approach, String(round), lessonTitle, sourceText, outcomesText, practiceText, String(count), avoid.join("|")]);
   const saved = await readCache(key);
   if (saved) return res.json(Object.assign({}, saved, { cached: true }));
+  if (!(await takeQuota(req, res, "quiz"))) return;
 
   const prompt =
     "Learner level: " + level + "\nDifficulty: " + difficulty + "\nLesson: " + lessonTitle + "\n" +

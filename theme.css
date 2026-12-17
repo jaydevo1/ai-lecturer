@@ -133,3 +133,24 @@ summary::before { color: var(--accent); }
 .install-card p { margin: 0 0 8px; line-height: 1.45; }
 .install-small { opacity: .7; font-size: .9rem; }
 .install-ok { margin-top: 8px; width: 100%; padding: 12px; border: 0; border-radius: 12px; background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #fff; font: inherit; font-weight: 700; }
+
+
+/* ---------- Continue with Google + settings page (17 Dec) ---------- */
+.google-btn { width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 12px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--card2); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; margin-bottom: 10px; }
+.auth-or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 0.85rem; margin: 6px 0 12px; }
+.auth-or::before, .auth-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.shell-menu-link { display: block; text-align: center; text-decoration: none; padding: 9px; margin-bottom: 8px; border: 1px solid var(--line);
+  background: var(--card2); color: var(--ink); border-radius: 10px; font-size: 0.95rem; }
+.set-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 0.95rem; }
+.set-row:last-child { border-bottom: 0; }
+.set-row small { color: var(--muted); display: block; }
+.set-btn { display: block; width: 100%; text-align: center; text-decoration: none; padding: 12px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--card2); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; margin-top: 10px; }
+.set-btn.primary { background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #fff; border: 0; }
+.set-btn.danger { color: var(--bad); }
+.set-seg { display: flex; gap: 6px; }
+.set-seg button { padding: 8px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--card2); color: var(--ink); font: inherit; cursor: pointer; }
+.set-seg button.is-on { background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #fff; border-color: transparent; }
+.set-trial { background: var(--card2); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; font-size: 0.92rem; }
+.field[hidden] { display: none; }
