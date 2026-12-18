@@ -20,6 +20,7 @@
     quiz:    '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="m9 9 1.5 1.5L13 8"/><path d="M9 15h6"/>',
     sun:     '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     install: '<path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/>',
+    gear:    '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
     moon:    '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'
   };
   function svg(name) {
@@ -130,10 +131,14 @@
       menu.append(who, settingsLink, out);
       avatar.addEventListener("click", function (ev) { ev.stopPropagation(); menu.hidden = !menu.hidden; });
       document.addEventListener("click", function () { menu.hidden = true; });
-      tools.append(toggle, avatar, menu);
+      var gear = document.createElement("a");
+      gear.href = "settings.html"; gear.className = "shell-icon"; gear.setAttribute("aria-label", "Settings"); gear.title = "Settings"; gear.innerHTML = svg("gear");
+      tools.append(toggle, gear, avatar, menu);
     } else {
       avatar.href = "login.html"; avatar.textContent = "Log in"; avatar.className = "shell-login";
-      tools.append(toggle, avatar);
+      var gear2 = document.createElement("a");
+      gear2.href = "settings.html"; gear2.className = "shell-icon"; gear2.setAttribute("aria-label", "Settings"); gear2.title = "Settings"; gear2.innerHTML = svg("gear");
+      tools.append(toggle, gear2, avatar);
     }
     var fbUrl = window.APP_CONFIG && window.APP_CONFIG.feedbackUrl;
     if (fbUrl) {

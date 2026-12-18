@@ -559,6 +559,74 @@ function makeNetworkError(err) {
   return error;
 }
 
+/* ---------------------------------------------------------
+   5a. COST GUARD (daily AI budget)
+   Every Gemini answer says how many tokens it used. We turn that into an ESTIMATED cost in US dollars and add it up
+   for the day (Nigeria time). Your real bill is always on Google's billing page; this is the early warning.
+     DAILY_BUDGET_USD=5        the most you want to spend on Gemini per day (0 = guard off)
+     BUDGET_SOFT_PERCENT=70    at this % we go "economy": Groq goes first, Gemini only when Groq cannot do the job
+     At 100% we go "stop": no more Gemini calls today. Text jobs still work on Groq; jobs that need Gemini
+     (reading PDFs or pictures, the TMA helper) say "busy, back tomorrow". Saved lessons and quizzes keep opening, free.
+     GEMINI_PRICE_IN / GEMINI_PRICE_OUT   dollars per 1 million tokens for your main model (default 0.50 / 3.00).
+                                          Models with "lite" in the name use 0.25 / 1.50.
+   --------------------------------------------------------- */
+const DAILY_BUDGET_USD = process.env.DAILY_BUDGET_USD === undefined || process.env.DAILY_BUDGET_USD === "" ? 5 : Number(process.env.DAILY_BUDGET_USD);
+const BUDGET_SOFT_PERCENT = Number(process.env.BUDGET_SOFT_PERCENT) || 70;
+const PRICE_IN = Number(process.env.GEMINI_PRICE_IN) || 0.5;
+const PRICE_OUT = Number(process.env.GEMINI_PRICE_OUT) || 3.0;
+const costToday = { day: "", usd: 0, calls: 0, tokensIn: 0, tokensOut: 0, timer: null };
+let costLevelSeen = "ok";
+
+function costDay() { return new Date(Date.now() + 3600000).toISOString().slice(0, 10); }   // Nigeria is UTC+1
+
+// New day (or first use): start from zero, then add anything that was saved earlier today (server restarted)
+function costRoll() {
+  const day = costDay();
+  if (costToday.day === day) return;
+  costToday.day = day; costToday.usd = 0; costToday.calls = 0; costToday.tokensIn = 0; costToday.tokensOut = 0;
+  readCache("cost-" + day).then(function (saved) {
+    if (saved && saved.day === day && costToday.day === day) {
+      costToday.usd = Math.max(costToday.usd, Number(saved.usd) || 0);
+      costToday.calls = Math.max(costToday.calls, Number(saved.calls) || 0);
+      costToday.tokensIn = Math.max(costToday.tokensIn, Number(saved.tokensIn) || 0);
+      costToday.tokensOut = Math.max(costToday.tokensOut, Number(saved.tokensOut) || 0);
+    }
+  }).catch(function () { /* start from zero */ });
+}
+
+function noteGeminiUse(model, meta) {
+  if (!meta) return;
+  costRoll();
+  const tin = Number(meta.promptTokenCount) || 0;
+  const tout = (Number(meta.candidatesTokenCount) || 0) + (Number(meta.thoughtsTokenCount) || 0);   // thinking is billed as output
+  const lite = /lite/i.test(model);
+  costToday.usd += (tin * (lite ? PRICE_IN / 2 : PRICE_IN) + tout * (lite ? PRICE_OUT / 2 : PRICE_OUT)) / 1e6;
+  costToday.calls++; costToday.tokensIn += tin; costToday.tokensOut += tout;
+  if (!costToday.timer) {
+    costToday.timer = setTimeout(function () {
+      costToday.timer = null;
+      writeCache("cost-" + costToday.day, { day: costToday.day, usd: costToday.usd, calls: costToday.calls, tokensIn: costToday.tokensIn, tokensOut: costToday.tokensOut }).catch(function () { /* fine */ });
+    }, 8000);
+  }
+  const level = budgetLevel();
+  if (level !== costLevelSeen) {
+    costLevelSeen = level;
+    console.log("[budget] now '" + level + "': about $" + costToday.usd.toFixed(2) + " of $" + DAILY_BUDGET_USD + " used today");
+  }
+}
+
+// "ok" | "economy" | "stop"
+function budgetLevel() {
+  if (!(DAILY_BUDGET_USD > 0)) return "ok";
+  costRoll();
+  const percent = costToday.usd / DAILY_BUDGET_USD * 100;
+  return percent >= 100 ? "stop" : percent >= BUDGET_SOFT_PERCENT ? "economy" : "ok";
+}
+function budgetSummary() {
+  costRoll();
+  return { level: budgetLevel(), budgetUsd: DAILY_BUDGET_USD, spentUsd: Math.round(costToday.usd * 1000) / 1000, percent: DAILY_BUDGET_USD > 0 ? Math.round(costToday.usd / DAILY_BUDGET_USD * 100) : 0, calls: costToday.calls, tokensIn: costToday.tokensIn, tokensOut: costToday.tokensOut, day: costToday.day };
+}
+
 async function callGemini(model, request, useThinking) {
   const url = BASE_URL + "/models/" + model + ":generateContent";
 
@@ -605,6 +673,7 @@ async function callGemini(model, request, useThinking) {
   let answerText = "";
   try {
     const data = JSON.parse(bodyText);
+    noteGeminiUse(model, data.usageMetadata);
     const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
     answerText = parts.map(function (p) { return p.text || ""; }).join("");
     if (request.onSources) {
@@ -885,7 +954,16 @@ async function runWithFallback(request) {
   const failures = [];
   const state = { startedAt: Date.now(), lastError: null, tried: 0 };
   const groqFirst = groqGoesFirst(request);
-  const lanes = groqFirst ? [tryGroqModels, tryGemini] : [tryGemini, tryGroqModels];
+  let lanes = groqFirst ? [tryGroqModels, tryGemini] : [tryGemini, tryGroqModels];
+
+  // Daily budget guard: economy = Groq first, stop = no Gemini at all today
+  const level = budgetLevel();
+  if (level === "stop") {
+    if (!canUseGroq(request)) { const e = new Error("daily budget reached"); e.kind = "budget"; e.failures = []; throw e; }
+    lanes = [tryGroqModels];
+  } else if (level === "economy" && canUseGroq(request)) {
+    lanes = [tryGroqModels, tryGemini];
+  }
 
   // Pass 1 skips models that are resting. Pass 2 (only if nothing could even be tried) ignores the rest.
   for (const respectRest of [true, false]) {
@@ -2125,6 +2203,11 @@ function docSummary(doc) {
 function friendlyError(error) {
   const failures = error.failures || [];
 
+  // Today's AI budget is used up (see the cost guard)
+  if (error.kind === "budget" || (!error.isStore && budgetLevel() === "stop")) {
+    return { code: 503, message: "Noveda has used all of today's AI budget, so new lessons are paused until tomorrow. Lessons, quizzes and cards that were already made still open normally." };
+  }
+
   // A problem with OUR database (Supabase), not with Google
   if (error.isStore) {
     const text = String(error.storeText || error.message || "");
@@ -2168,7 +2251,8 @@ function friendlyError(error) {
    14. ROUTES
    --------------------------------------------------------- */
 app.get("/api/health", function (req, res) {
-  res.json({ ok: true, models: MODEL_LIST, modelHealth: healthReport(), groqFirst: GROQ_FIRST, timeoutSeconds: TIMEOUT_MS / 1000, groq: groqKeyStatus, voice: TTS_ON ? { on: true, engine: PIPER_URL ? "piper" : "gemini", gemini: GEMINI_TTS_ON, name: PIPER_URL ? "Ryan" : TTS_VOICE, female: PIPER_URL ? "Lessac" : TTS_VOICE_FEMALE } : { on: false } });
+  const b = budgetSummary();
+  res.json({ ok: true, budget: { level: b.level, percent: b.percent }, models: MODEL_LIST, modelHealth: healthReport(), groqFirst: GROQ_FIRST, timeoutSeconds: TIMEOUT_MS / 1000, groq: groqKeyStatus, voice: TTS_ON ? { on: true, engine: PIPER_URL ? "piper" : "gemini", gemini: GEMINI_TTS_ON, name: PIPER_URL ? "Ryan" : TTS_VOICE, female: PIPER_URL ? "Lessac" : TTS_VOICE_FEMALE } : { on: false } });
 });
 
 // ---- Natural voice for the classroom (Gemini text-to-speech) ----
@@ -3288,6 +3372,7 @@ app.post("/api/track", async function (req, res) {
 
 app.get("/api/stats", async function (req, res) {
   const KEY = (process.env.STATS_KEY || ACCESS_CODE || "").trim();
+  if (!KEY) return res.status(401).json({ error: "Set STATS_KEY on Render first." });
   if (KEY) {
     const given = Buffer.from(String(req.get("x-stats-key") || ""));
     const wanted = Buffer.from(KEY);
@@ -3297,6 +3382,7 @@ app.get("/api/stats", async function (req, res) {
   }
   const days = Math.min(Math.max(Number(req.query.days) || 14, 1), 60);
   const out = [];
+  const budget = budgetSummary();
   for (let i = 0; i < days; i++) {
     const day = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
     const rec = await usageDay(day);
@@ -3308,8 +3394,49 @@ app.get("/api/stats", async function (req, res) {
     list.forEach(function (v) { Object.keys(v.events).forEach(function (e) { totals[e] = (totals[e] || 0) + 1; }); });   // people who did each thing
     out.push({ day: day, visitors: list.length, people: totals, list: list });
   }
-  res.json({ days: out });
+  let accounts = null;
+  try { accounts = await accountSummary(days); } catch (e) { accounts = { error: "Could not read accounts: " + String(e.message || e).slice(0, 120) }; }
+  res.json({ days: out, budget: budget, accounts: accounts });
 });
+
+// Accounts + daily use for the owner dashboard (cached one minute). Emails are masked.
+let accountCache = { at: 0, days: 0, data: null };
+function maskEmail(e) { const p = String(e || "").split("@"); return p[0] ? p[0].slice(0, 2) + "***@" + (p[1] || "") : "(none)"; }
+async function accountSummary(days) {
+  if (accountCache.data && accountCache.days === days && Date.now() - accountCache.at < 60000) return accountCache.data;
+  const raw = await store.accountStats(days);
+  if (!raw) return null;
+  const dayOf = function (iso) { return new Date(new Date(iso).getTime() + 3600000).toISOString().slice(0, 10); };   // Nigeria day
+  const today = dayOf(new Date().toISOString());
+  const perDay = {};
+  function bucket(d) { return perDay[d] || (perDay[d] = { day: d, signups: 0, trials: 0, active: new Set(), features: {} }); }
+  raw.users.forEach(function (u) { if (u.created) bucket(dayOf(u.created)).signups++; });
+  raw.trials.forEach(function (t) { bucket(dayOf(t.started_at)).trials++; });
+  const todayUsers = {};
+  raw.usage.forEach(function (r) {
+    const b = bucket(r.day); b.active.add(r.user_id);
+    b.features[r.feature] = (b.features[r.feature] || 0) + (Number(r.count) || 0);
+    if (r.day === today) { const t = todayUsers[r.user_id] || (todayUsers[r.user_id] = { total: 0, features: {} }); t.total += r.count; t.features[r.feature] = r.count; }
+  });
+  const byId = {}; raw.users.forEach(function (u) { byId[u.id] = u; });
+  const list = Object.keys(perDay).sort().reverse().slice(0, days).map(function (d) {
+    const b = perDay[d]; return { day: d, signups: b.signups, trials: b.trials, active: b.active.size, features: b.features };
+  });
+  const top = Object.keys(todayUsers).sort(function (a, b) { return todayUsers[b].total - todayUsers[a].total; }).slice(0, 15).map(function (id) {
+    const u = byId[id] || {}; return { who: maskEmail(u.email), provider: u.provider || "?", total: todayUsers[id].total, features: todayUsers[id].features };
+  });
+  const week = Date.now() - 7 * 86400000;
+  const data = {
+    total: raw.users.length,
+    google: raw.users.filter(function (u) { return u.provider === "google"; }).length,
+    email: raw.users.filter(function (u) { return u.provider !== "google"; }).length,
+    new7d: raw.users.filter(function (u) { return Date.parse(u.created) >= week; }).length,
+    active7d: raw.users.filter(function (u) { return Date.parse(u.last) >= week; }).length,
+    today: today, days: list, top: top
+  };
+  accountCache = { at: Date.now(), days: days, data: data };
+  return data;
+}
 
 /* ---------------------------------------------------------
    14d. EXAM CARDS  (POST /api/cards)

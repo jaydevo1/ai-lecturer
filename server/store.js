@@ -289,6 +289,25 @@ module.exports = function createStore(options) {
       const rows = await rest("GET", "device_trials", "ip=" + eq(ip) + "&started_at=gte." + encodeURIComponent(new Date(sinceMs).toISOString()) + "&select=device_id&limit=50");
       return (rows || []).length;
     },
+    // Owner dashboard: accounts, daily use, trials (counts only; emails are masked by the caller)
+    accountStats: async function (days) {
+      const since = new Date(Date.now() - (days + 1) * 86400000).toISOString().slice(0, 10);
+      const usage = await rest("GET", "usage_daily", "day=gte." + since + "&select=user_id,day,feature,count&limit=20000");
+      const trials = await rest("GET", "device_trials", "started_at=gte." + encodeURIComponent(since) + "&select=started_at&limit=5000");
+      let users = [];
+      for (let page = 1; page <= 10; page++) {
+        const r = await fetch(SUPABASE_URL + "/auth/v1/admin/users?page=" + page + "&per_page=1000", { headers: authHeaders(SECRET_KEY), signal: AbortSignal.timeout(25000) });
+        if (!r.ok) break;
+        const j = await r.json();
+        const batch = j.users || [];
+        users = users.concat(batch.map(function (u) {
+          const prov = (u.app_metadata && u.app_metadata.provider) || "email";
+          return { id: u.id, email: u.email || "", created: u.created_at, last: u.last_sign_in_at, provider: prov };
+        }));
+        if (batch.length < 1000) break;
+      }
+      return { usage: usage || [], trials: trials || [], users: users };
+    },
     progressMark: async function (userId, docId, sectionIds) {
       const rows = sectionIds.map(function (s) { return { user_id: userId, doc_id: docId, section_id: String(s).slice(0, 80) }; });
       if (rows.length === 0) return;
@@ -329,6 +348,7 @@ module.exports = function createStore(options) {
     voiceGet: backend.voiceGet,
     listAll: disk.listAll,
     accounts: accounts,
+    accountStats: online ? accounts.accountStats : async function () { return null; },
     usageLoad: online ? accounts.usageLoad : async function () { return {}; },
     usageSave: online ? accounts.usageSave : async function () { /* own computer: nothing to save */ },
     trialLoad: online ? accounts.trialLoad : async function () { return null; },

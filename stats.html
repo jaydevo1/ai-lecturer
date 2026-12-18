@@ -7,6 +7,8 @@
   <title>Usage | Noveda</title>
   <link rel="icon" type="image/svg+xml" href="images/noveda-icon.svg">
   <style>
+    p.hint{color:#667;font-size:.8rem;margin:8px 0 0}
+    .card{overflow-x:auto}
     body { margin: 0; font-family: system-ui, sans-serif; background: #f6f7fb; color: #1b1d2a; }
     main { max-width: 760px; margin: 0 auto; padding: 18px 16px 60px; }
     h1 { font-size: 1.3rem; margin: 6px 0 4px; }
@@ -27,9 +29,9 @@
 <body>
   <main>
     <h1>Noveda usage</h1>
-    <p class="note">Anonymous counts only. People are counted once per day per browser. No names, emails or PDFs are stored.</p>
+    <p class="note">Owner page. Visitor counts are anonymous. Account numbers show counts only; emails are masked.</p>
     <div class="card" id="keyCard">
-      <p style="margin-top:0">Enter your stats key (the same as the access code unless you set STATS_KEY on Render).</p>
+      <p style="margin-top:0">Enter your stats key (the STATS_KEY you set on Render).</p>
       <input id="keyIn" type="password" placeholder="Stats key">
       <button id="go" type="button">Show</button>
       <p id="msg"></p>
@@ -57,6 +59,51 @@
         var data = await res.json();
         out.textContent = "";
         document.getElementById("keyCard").hidden = true;
+        if (data.budget) {
+          var b = data.budget, bc = el("div", "card");
+          bc.append(el("h2", "", "Today's AI cost (estimate)"));
+          bc.lastChild.style.cssText = "font-size:1rem;margin:0 0 8px";
+          var br = el("div", "row");
+          br.append(stat("spent (USD)", "$" + b.spentUsd), stat("daily budget", b.budgetUsd > 0 ? "$" + b.budgetUsd : "off"), stat("used", b.percent + "%"), stat("mode", b.level === "ok" ? "normal" : b.level), stat("AI calls", b.calls));
+          bc.append(br);
+          bc.append(el("p", "hint", "An estimate from token counts. Your real bill is on Google's billing page."));
+          out.append(bc);
+        }
+        if (data.accounts) {
+          var A = data.accounts, ac = el("div", "card");
+          ac.append(el("h2", "", "Accounts"));
+          ac.lastChild.style.cssText = "font-size:1rem;margin:0 0 8px";
+          if (A.error) { ac.append(el("p", "", A.error)); }
+          else {
+            var ar = el("div", "row");
+            ar.append(stat("total accounts", A.total), stat("new (7 days)", A.new7d), stat("active (7 days)", A.active7d), stat("Google", A.google), stat("email", A.email));
+            ac.append(ar);
+            var t1 = el("table"), h1 = el("tr");
+            ["Day", "New accounts", "New trials", "Active users", "Lessons", "Asks", "Quizzes", "Cards", "Uploads", "TMA"].forEach(function (x) { h1.append(el("th", "", x)); });
+            t1.append(h1);
+            A.days.forEach(function (d) {
+              var f = d.features || {}, r = el("tr");
+              [d.day.slice(5), d.signups, d.trials, d.active, f.lesson || 0, f.ask || 0, f.quiz || 0, (f.cards || 0) + (f.exam || 0), f.upload || 0, f.solve || 0].forEach(function (x) { r.append(el("td", "", String(x))); });
+              t1.append(r);
+            });
+            ac.append(t1);
+            if (A.top && A.top.length) {
+              var dt = el("details"); dt.open = true;
+              dt.append(el("summary", "", "Heaviest users today"));
+              var t2 = el("table"), h2 = el("tr");
+              ["Who", "Login", "Uses", "Details"].forEach(function (x) { h2.append(el("th", "", x)); });
+              t2.append(h2);
+              A.top.forEach(function (u) {
+                var r = el("tr");
+                r.append(el("td", "", u.who), el("td", "", u.provider), el("td", "", String(u.total)), el("td", "", Object.keys(u.features).map(function (k) { return k + " " + u.features[k]; }).join(", ")));
+                t2.append(r);
+              });
+              dt.append(t2); ac.append(dt);
+            }
+            ac.append(el("p", "hint", "Uses are counted per account per day (Nigeria time). \"New trials\" = new devices that got the welcome trial."));
+          }
+          out.append(ac);
+        }
         data.days.forEach(function (d) {
           var card = el("div", "card");
           card.append(el("h2", "", d.day));
