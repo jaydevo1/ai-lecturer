@@ -1,7 +1,7 @@
 """
-Noveda voice service: turns text into speech with Piper (free, open source, runs on a small server).
+Adroove voice service: turns text into speech with Piper (free, open source, runs on a small server).
 It does ONE job: POST /speak {text, gender} -> a WAV sound file.
-The main Noveda server calls this, saves the result, and every student gets the saved copy.
+The main Adroove server calls this, saves the result, and every student gets the saved copy.
 """
 import gc
 import io

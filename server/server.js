@@ -2205,7 +2205,7 @@ function friendlyError(error) {
 
   // Today's AI budget is used up (see the cost guard)
   if (error.kind === "budget" || (!error.isStore && budgetLevel() === "stop")) {
-    return { code: 503, message: "Noveda has used all of today's AI budget, so new lessons are paused until tomorrow. Lessons, quizzes and cards that were already made still open normally." };
+    return { code: 503, message: "Adroove has used all of today's AI budget, so new lessons are paused until tomorrow. Lessons, quizzes and cards that were already made still open normally." };
   }
 
   // A problem with OUR database (Supabase), not with Google

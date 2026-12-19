@@ -2,7 +2,7 @@
    SERVICE WORKER (sw.js)
    Two jobs only:
    1. Makes the site installable (Add to home screen).
-   2. Catches a screenshot shared to Noveda from the phone's Share menu: GitHub Pages cannot receive a
+   2. Catches a screenshot shared to Adroove from the phone's Share menu: GitHub Pages cannot receive a
       POST, so this worker takes it, keeps the picture in a small cache, and opens solve.html.
    It does NOT cache pages, so your updates always show at once.
    ========================================================= */
@@ -36,8 +36,8 @@ self.addEventListener("fetch", function (event) {
 
 // The small page shown right after a share. It tries to close itself, so you land back on your TMA.
 function addedPage(count, full) {
-  const msg = full ? "Your list is full (10). Open Noveda to get the answers." : "Added \u2713 " + count + " in your list";
-  return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Noveda</title>' +
+  const msg = full ? "Your list is full (10). Open Adroove to get the answers." : "Added \u2713 " + count + " in your list";
+  return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Adroove</title>' +
     '<style>body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-family:system-ui,sans-serif;background:#f6f7fb;color:#1b2140;text-align:center;padding:24px}' +
     'h1{margin:0;font-size:1.4rem}p{margin:0;color:#5b6385}a{font-weight:700;padding:12px 20px;border-radius:14px;text-decoration:none;background:linear-gradient(90deg,#4f63e6,#7a5ce6);color:#fff}a.s{background:#fff;color:#1b2140;border:1px solid #d7dbf0}</style></head><body>' +
     '<h1>' + msg + '</h1><p>Press Back to return to your TMA and share the next one.</p>' +

@@ -1,6 +1,6 @@
 {
-  "name": "Noveda - Your AI lecturer",
-  "short_name": "Noveda",
+  "name": "Adroove - Your AI lecturer",
+  "short_name": "Adroove",
   "description": "Learn from your own course material with an AI lecturer, practise exams and get study help.",
   "start_url": "./generate.html",
   "scope": "./",

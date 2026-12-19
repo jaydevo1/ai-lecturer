@@ -1,6 +1,6 @@
 /* =========================================================
    QUICK TOUR  (tour.js)
-   Shows once, on the Home page, the first time someone opens Noveda on a device.
+   Shows once, on the Home page, the first time someone opens Adroove on a device.
    A dimmed screen with a glowing ring around one thing at a time and a short sentence about it.
    "Skip" or finishing saves a flag in this browser so it does not show again.
    The "Show the quick tour" link at the bottom of Home runs it again.
@@ -12,7 +12,7 @@
   }
   const STEPS = [
     { find: function () { const f = document.getElementById("uploadForm"); return f ? f.closest("section") : null; },
-      title: "Start here", text: "Upload your course PDF or photos. Noveda reads it and builds your contents." },
+      title: "Start here", text: "Upload your course PDF or photos. Adroove reads it and builds your contents." },
     { find: function () { return navLink("Courses"); },
       title: "Your courses", text: "Open a course, pick a topic and your lecturer teaches it. Quiz and Summary cards are there too." },
     { find: function () { return navLink("Exam"); },

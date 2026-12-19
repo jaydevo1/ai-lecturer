@@ -1,4 +1,4 @@
-NOVEDA VOICE SERVICE (a second, separate Render service)
+ADROOVE VOICE SERVICE (a second, separate Render service)
 
 Render settings (New + > Web Service > same GitHub repo):
   Name:            noveda-voice
