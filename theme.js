@@ -58,7 +58,7 @@
       : "Tap the <b>3-dot menu</b> in Chrome, then <b>Install app</b> (or <b>Add to Home screen</b>).";
     var wrap = document.createElement("div");
     wrap.id = "installSheet"; wrap.className = "install-sheet";
-    wrap.innerHTML = '<div class="install-card" role="dialog" aria-modal="true"><h2>Install Adroove</h2><p>' + steps + '</p><p class="install-small">Then Adroove opens like a normal app from your home screen.</p><button type="button" class="install-ok">Got it</button></div>';
+    wrap.innerHTML = '<div class="install-card" role="dialog" aria-modal="true"><h2>Install Edovion</h2><p>' + steps + '</p><p class="install-small">Then Edovion opens like a normal app from your home screen.</p><button type="button" class="install-ok">Got it</button></div>';
     wrap.addEventListener("click", function (e) { if (e.target === wrap || e.target.className === "install-ok") wrap.remove(); });
     document.body.appendChild(wrap);
   }
@@ -88,25 +88,10 @@
     top.className = "shell-top";
     var brand = document.createElement("a");
     brand.className = "shell-brand"; brand.href = "generate.html";
-    brand.innerHTML = '<img class="shell-logo" src="images/noveda-icon.svg" alt="" width="26" height="26"><span>Adroove</span>';
+    brand.innerHTML = '<img class="shell-logo" src="images/noveda-icon.svg" alt="" width="26" height="26"><span>Edovion</span>';
 
     var tools = document.createElement("div");
     tools.className = "shell-tools";
-
-    var toggle = document.createElement("button");
-    toggle.type = "button"; toggle.className = "shell-icon";
-    function paintToggle() {
-      var dark = document.documentElement.getAttribute("data-theme") === "dark";
-      toggle.innerHTML = svg(dark ? "sun" : "moon");
-      toggle.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
-    }
-    toggle.addEventListener("click", function () {
-      var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", next);
-      try { localStorage.setItem(KEY, next); } catch (e) { /* fine */ }
-      paintToggle();
-    });
-    paintToggle();
 
     var s = session();
     var user = s && s.user ? s.user : null;
@@ -131,14 +116,10 @@
       menu.append(who, settingsLink, out);
       avatar.addEventListener("click", function (ev) { ev.stopPropagation(); menu.hidden = !menu.hidden; });
       document.addEventListener("click", function () { menu.hidden = true; });
-      var gear = document.createElement("a");
-      gear.href = "settings.html"; gear.className = "shell-icon"; gear.setAttribute("aria-label", "Settings"); gear.title = "Settings"; gear.innerHTML = svg("gear");
-      tools.append(toggle, gear, avatar, menu);
+      tools.append(avatar, menu);
     } else {
       avatar.href = "login.html"; avatar.textContent = "Log in"; avatar.className = "shell-login";
-      var gear2 = document.createElement("a");
-      gear2.href = "settings.html"; gear2.className = "shell-icon"; gear2.setAttribute("aria-label", "Settings"); gear2.title = "Settings"; gear2.innerHTML = svg("gear");
-      tools.append(toggle, gear2, avatar);
+      tools.append(avatar);
     }
     var fbUrl = window.APP_CONFIG && window.APP_CONFIG.feedbackUrl;
     if (fbUrl) {
@@ -150,7 +131,7 @@
     if (page === "home" && !isInstalled()) {
       var inst = document.createElement("button");
       inst.type = "button"; inst.className = "shell-install"; inst.setAttribute("data-install", ""); inst.setAttribute("data-install-btn", "");
-      inst.setAttribute("aria-label", "Install Adroove as an app");
+      inst.setAttribute("aria-label", "Install Edovion as an app");
       inst.innerHTML = svg("install") + "<span>Install app</span>";
       tools.prepend(inst);
     }

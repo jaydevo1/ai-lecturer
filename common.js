@@ -327,7 +327,7 @@ function askAccessCode() {
     title.textContent = "Enter the access code";
     title.style.cssText = "margin:0 0 6px;font-size:1.15rem";
     const note = document.createElement("p");
-    note.textContent = "Adroove is private for now. Type the code you were given.";
+    note.textContent = "Edovion is private for now. Type the code you were given.";
     note.style.cssText = "margin:0 0 14px;font-size:.92rem;opacity:.75;line-height:1.4";
     const input = document.createElement("input");
     input.type = "text"; input.autocomplete = "off"; input.autocapitalize = "none"; input.spellcheck = false;
@@ -377,7 +377,7 @@ function showSignupPrompt(reason) {
   card.style.cssText = "width:min(380px,100%);background:var(--card,#fff);color:var(--ink,#1c2340);border-radius:18px;padding:22px;box-shadow:0 20px 50px rgba(0,0,0,.35)";
   const title = document.createElement("h2");
   title.style.cssText = "margin:0 0 6px;font-size:1.2rem";
-  title.textContent = reason === "expired" ? "Please log in again" : (reason === "action" ? "Create a free account to continue" : "Welcome to Adroove");
+  title.textContent = reason === "expired" ? "Please log in again" : (reason === "action" ? "Create a free account to continue" : "Welcome to Edovion");
   const note = document.createElement("p");
   note.style.cssText = "margin:0 0 16px;font-size:.95rem;opacity:.8;line-height:1.45";
   note.textContent = reason === "expired" ? "Your login ended. Log in to carry on where you stopped."
