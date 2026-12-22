@@ -278,7 +278,12 @@ module.exports = function createStore(options) {
     },
     // Welcome trial: one row per device (see server.js, trialFor)
     trialLoad: async function (deviceId) {
-      const rows = await rest("GET", "device_trials", "device_id=" + eq(deviceId) + "&select=started_at&limit=1");
+      const rows = await rest("GET", "device_trials", "device_id=" + eq(deviceId) + "&select=started_at,user_id&limit=1");
+      return rows && rows[0] ? { startedAt: Date.parse(rows[0].started_at) || 0, userId: rows[0].user_id || null } : null;
+    },
+    // The welcome trial belongs to the ACCOUNT: the earliest row of this user, on whatever device it started
+    trialLoadByUser: async function (userId) {
+      const rows = await rest("GET", "device_trials", "user_id=" + eq(userId) + "&select=started_at&order=started_at.asc&limit=1");
       return rows && rows[0] ? { startedAt: Date.parse(rows[0].started_at) || 0 } : null;
     },
     trialSave: async function (t) {

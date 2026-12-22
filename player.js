@@ -333,6 +333,8 @@ async function loadLesson() {
 
     if (savedLesson) {
       lesson = JSON.parse(savedLesson);
+      // A saved lesson of a course that was removed, or of an account that logged out, must not open
+      if (lesson.docId && await courseIsStale(lesson.docId)) { window.location.replace("generate.html"); return; }
     } else {
       const response = await fetch("lessons/sample.json");
       if (!response.ok) {

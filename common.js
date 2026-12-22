@@ -243,10 +243,34 @@ function authGoogle(nextPageName) {
 // "Continue where you stopped" belongs to ONE account: forget it when the account changes
 function forgetLastCourse() {
   try {
+    ["currentLesson", "bigQuiz", "examCards", "methodCards"].forEach(function (k) { sessionStorage.removeItem(k); });
+  } catch (error) { /* fine */ }
+  try {
     const id = localStorage.getItem("lastDocId");
     if (id) localStorage.removeItem("lastTopic:" + id);
     localStorage.removeItem("lastDocId");
   } catch (error) { /* fine */ }
+}
+
+// The ids of the courses that really belong to whoever is using the app now (account list, or this browser's list for a guest).
+// Returns null when the server cannot be reached, so a bad network never locks anybody out.
+async function myDocIdsNow() {
+  if (!getSession()) return getMyDocIds();
+  try {
+    const response = await apiFetch("/api/mydocs");
+    if (!response.ok) return null;
+    const data = await response.json();
+    return (data.docs || []).map(function (d) { return d.docId; });
+  } catch (error) { return null; }
+}
+
+// True (and the browser forgets it) when a saved course/lesson is NOT in this person's list any more.
+async function courseIsStale(docId) {
+  if (!docId) return false;
+  const ids = await myDocIdsNow();
+  if (ids === null) return false;
+  if (ids.indexOf(docId) === -1) { forgetLastCourse(); return true; }
+  return false;
 }
 
 // Asks "How was your experience?" (rating buttons, Skip) and THEN logs out. Always logs out, whatever they choose.
@@ -616,6 +640,13 @@ async function removeMyDoc(docId) {
     const response = await apiFetch("/api/mydocs/" + encodeURIComponent(docId), { method: "DELETE" });
     if (!response.ok) throw new Error("Could not remove it. Try again.");
   }
+  // If it was the course "Continue where you stopped" and the classroom pointed at, forget those too
+  try {
+    let lessonDoc = "";
+    try { lessonDoc = (JSON.parse(sessionStorage.getItem("currentLesson") || "null") || {}).docId || ""; } catch (e) { /* fine */ }
+    if (localStorage.getItem("lastDocId") === docId || lessonDoc === docId) forgetLastCourse();
+    localStorage.removeItem("lastTopic:" + docId);
+  } catch (error) { /* fine */ }
 }
 
 /* =========================================================

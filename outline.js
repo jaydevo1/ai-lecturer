@@ -274,6 +274,10 @@ function showPlace(id) {
 }
 
 async function loadOutline() {
+  // Opened with no address (the Courses tab, "Continue"): only for a course that is really in THIS person's list
+  if (!params.get("doc")) {
+    if (!docId || await courseIsStale(docId)) { window.location.replace("generate.html"); return; }
+  }
   if (!docId) {
     docTitleEl.textContent = "No document yet";
     outlineNoteEl.textContent = "Go back and upload a PDF or photos first.";

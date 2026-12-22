@@ -159,14 +159,14 @@ const FREE_LIMITS = Object.assign({ lesson: 3, ask: 10, quiz: 3, cards: 3, metho
 })());
 const LIMIT_NAMES = { lesson: "new lessons", ask: "questions to the lecturer", quiz: "quizzes", cards: "summary-card sets", methods: "method-card sets", upload: "course uploads", solve: "TMA helper sessions", exam: "exam practices" };
 const UNLIMITED_EMAILS = String(process.env.UNLIMITED_EMAILS || "").toLowerCase().split(",").map(function (e) { return e.trim(); }).filter(Boolean);
-// ---- Welcome trial: a new DEVICE gets higher daily limits for a few days, once ----
-// Tied to the device (a random id kept in the browser) and NOT to the email, so extra emails on the same phone do not
+// ---- Welcome trial: a new ACCOUNT gets higher daily limits for a few days, once ----
+// Tied to the account (same days on every phone), and one device (a random id kept in the browser) gives one trial, so extra emails on the same browser do not
 // get another trial. The network address (IP) is only a soft guard: Nigerian mobile networks share one address between many
 // phones, so we never block by IP alone. We only stop one address from starting too many trials in a day.
-// TRIAL_DAYS=3, TRIAL_PER_IP=6, TRIAL_LIMITS={"lesson":15,...}, WELCOME_TRIAL=0 switches the trial off.
+// TRIAL_DAYS=3, TRIAL_PER_IP=2, TRIAL_LIMITS={"lesson":15,...}, WELCOME_TRIAL=0 switches the trial off.
 const TRIAL_DAYS = Number(process.env.TRIAL_DAYS) || 3;
-const TRIAL_PER_IP = Number(process.env.TRIAL_PER_IP) || 6;
-const TRIAL_LIMITS = Object.assign({ lesson: 15, ask: 40, quiz: 10, cards: 10, methods: 6, upload: 3, solve: 3, exam: 3 }, (function () {
+const TRIAL_PER_IP = Number(process.env.TRIAL_PER_IP) || 2;
+const TRIAL_LIMITS = Object.assign({ lesson: 15, ask: 15, quiz: 10, cards: 10, methods: 6, upload: 3, solve: 3, exam: 3 }, (function () {
   try { return JSON.parse(process.env.TRIAL_LIMITS || "{}"); } catch (e) { console.error("TRIAL_LIMITS is not valid JSON, using the defaults."); return {}; }
 })());
 const trialCache = new Map();       // deviceId -> { startedAt } or { none: true, until }
@@ -175,24 +175,34 @@ let trialWarned = false;
 async function trialFor(req) {
   if (String(process.env.WELCOME_TRIAL || "").trim() === "0") return null;
   const deviceId = String(req.get("x-device-id") || "");
-  if (!/^[A-Za-z0-9_-]{16,64}$/.test(deviceId)) return null;
+  const userId = req.user ? req.user.id : null;
+  const deviceOk = /^[A-Za-z0-9_-]{16,64}$/.test(deviceId);
+  if (!deviceOk && !userId) return null;
   const now = Date.now();
-  let hit = trialCache.get(deviceId);
+  // The trial belongs to the ACCOUNT (the same days on every phone and browser), and one device gives one trial.
+  const key = userId ? "u:" + userId : "d:" + deviceId;
+  let hit = trialCache.get(key);
   if (hit && hit.none && hit.until > now) return null;
   if (!hit || hit.none) {
     hit = null;
-    try { const row = await store.trialLoad(deviceId); if (row) hit = { startedAt: row.startedAt }; }
-    catch (e) { if (!trialWarned) { trialWarned = true; console.error("[trial] Could not read device_trials (did you run the new SQL?): " + e.message); } }
+    try {
+      if (userId) { const mine = await store.trialLoadByUser(userId); if (mine) hit = { startedAt: mine.startedAt, saved: false }; }
+      if (!hit && deviceOk) {
+        const row = await store.trialLoad(deviceId);
+        if (row && row.userId && row.userId !== userId) { trialCache.set(key, { none: true, until: now + 3600000 }); return null; }   // this device already gave its trial to another account
+        if (row) hit = { startedAt: row.startedAt, saved: true };
+      }
+    } catch (e) { if (!trialWarned) { trialWarned = true; console.error("[trial] Could not read device_trials (did you run the new SQL?): " + e.message); } }
     if (!hit) {
-      // First time we see this device: start its trial, unless this address already started too many today
+      // First time we see this account on this device: start its trial, unless this address already started too many today
       let tooMany = false;
       try { tooMany = (await store.trialIpCount(req.ip, now - 86400000)) >= TRIAL_PER_IP; } catch (e) { /* count as fine */ }
-      if (tooMany) { trialCache.set(deviceId, { none: true, until: now + 3600000 }); return null; }
+      if (tooMany) { trialCache.set(key, { none: true, until: now + 3600000 }); return null; }
       hit = { startedAt: now };
-      try { await store.trialSave({ deviceId: deviceId, ip: req.ip, userId: req.user ? req.user.id : null, startedAt: now }); } catch (e) { /* memory copy still works */ }
     }
+    if (!hit.saved && deviceOk) { try { await store.trialSave({ deviceId: deviceId, ip: req.ip, userId: userId, startedAt: hit.startedAt }); } catch (e) { /* memory copy still works */ } }
     if (trialCache.size > 20000) trialCache.clear();
-    trialCache.set(deviceId, hit);
+    trialCache.set(key, hit);
   }
   const endsAt = hit.startedAt + TRIAL_DAYS * 86400000;
   if (now >= endsAt) return null;
