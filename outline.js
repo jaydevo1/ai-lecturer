@@ -230,10 +230,10 @@ function renderNode(node) {
 
 function drawTree(outline) {
   treeEl.replaceChildren();
-  const wholeRow = makeEl("div", "whole-quiz");
-  wholeRow.append(makeButton("Quiz me on the whole course", "btn", function () { openBigQuiz(courseName || "Whole course", outline); }));
-  treeEl.append(wholeRow);
   outline.forEach(function (node) { treeEl.append(renderNode(node)); });
+  const wholeRow = makeEl("div", "whole-quiz");
+  wholeRow.append(makeButton("Quiz me on the whole course", "btn quiet", function () { openBigQuiz(courseName || "Whole course", outline); }));
+  treeEl.append(wholeRow);
 }
 
 let currentOutline = [];
@@ -343,3 +343,15 @@ async function teach(entries, label) {
 }
 
 loadOutline();
+
+
+/* ---- Teaching style: one line, "Change" opens the choices ---- */
+(function () {
+  const toggle = document.getElementById("prefsToggle"), body = document.getElementById("prefsBody"), nameEl = document.getElementById("styleName"), sel = document.getElementById("approachSelect");
+  if (!toggle || !body || !nameEl || !sel) return;
+  function paint() { const a = APPROACHES.find(function (x) { return x.value === sel.value; }); if (a) nameEl.textContent = a.name; }
+  toggle.addEventListener("click", function () { body.hidden = !body.hidden; toggle.textContent = body.hidden ? "Change" : "Done"; toggle.setAttribute("aria-expanded", String(!body.hidden)); paint(); });
+  sel.addEventListener("change", paint);
+  document.addEventListener("click", function () { setTimeout(paint, 0); });
+  paint(); setTimeout(paint, 400);
+})();

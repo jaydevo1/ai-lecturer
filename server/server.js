@@ -50,7 +50,8 @@ const GROQ_MODELS = (process.env.GROQ_MODELS || process.env.GROQ_MODEL || "opena
 const GROQ_REASONING = (process.env.GROQ_REASONING === undefined ? "low" : process.env.GROQ_REASONING).trim();   // "low", "medium", "high" or "" to switch off
 const GROQ_URL = process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1/chat/completions";
 
-const TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS) || 60000;     // one try
+const TIMEOUT_MS = Number(process.env.GEMINI_TIMEOUT_MS) || 45000;     // one try (a try that times out is NOT repeated on the same model)
+const HEDGE_MS = process.env.GROQ_HEDGE_MS === undefined ? 25000 : Number(process.env.GROQ_HEDGE_MS);   // slow Gemini? start Groq too after this long (0 = off)
 const TOTAL_MS = Number(process.env.GEMINI_TOTAL_MS) || 150000;        // all tries for one request
 const BACKOFF_MS = Number(process.env.GEMINI_BACKOFF_MS) || 2000;
 const TRIES_PER_MODEL = 2;
@@ -266,7 +267,7 @@ app.get("/api/usage", async function (req, res) {
   const u = await usageFor(req.user.id);
   const trial = limitsOn() && !isUnlimited(req.user) ? await trialFor(req) : null;
   const limits = isUnlimited(req.user) || !limitsOn() ? null : Object.assign({}, FREE_LIMITS, trial ? TRIAL_LIMITS : {});
-  res.json({ day: u.day, limits: limits, used: u.entry.counts, trial: trial ? { active: true, daysLeft: trial.daysLeft, endsAt: trial.endsAt } : { active: false } });
+  res.json({ day: u.day, limits: limits, used: u.entry.counts, trial: trial ? { active: true, daysLeft: trial.daysLeft, endsAt: trial.endsAt, totalDays: TRIAL_DAYS } : { active: false } });
 });
 
 
@@ -902,6 +903,7 @@ async function tryGemini(request, failures, state, respectRest) {
 
         if (action === "fatal") { error.failures = failures; throw error; }
         if (action === "skip") break;
+        if (error.kind === "timeout") break;           // it already waited a long time: go to the next model, do not wait again
 
         if (attempt < TRIES_PER_MODEL) {
           await sleep(BACKOFF_MS * Math.pow(2, attempt - 1) * (1 + Math.random() * 0.25));
@@ -950,6 +952,34 @@ async function tryGroqModels(request, failures, state, respectRest) {
   return null;
 }
 
+// Gemini and Groq racing: Groq joins when Gemini is slow or has failed. Returns the first good answer, or null.
+function hedgedRun(request, failures, state, respectRest) {
+  return new Promise(function (resolve, reject) {
+    let finished = false, geminiDone = false, groqDone = false, groqStarted = false, geminiError = null, timer = null;
+    function win(r) { if (finished) return; finished = true; clearTimeout(timer); resolve(r); }
+    function check() {
+      if (finished) return;
+      if (geminiDone && groqDone) { finished = true; clearTimeout(timer); if (geminiError) return reject(geminiError); resolve(null); }
+    }
+    function startGroq() {
+      if (groqStarted || finished) return;
+      groqStarted = true;
+      console.log("[hedge] starting Groq alongside Gemini");
+      tryGroqModels(request, failures, state, respectRest).then(function (r) { groqDone = true; if (r) win(r); else check(); })
+        .catch(function () { groqDone = true; check(); });
+    }
+    timer = HEDGE_MS > 0 ? setTimeout(startGroq, HEDGE_MS) : null;
+    tryGemini(request, failures, state, respectRest).then(function (r) {
+      geminiDone = true;
+      if (r) return win(r);
+      startGroq(); check();
+    }).catch(function (e) {
+      geminiDone = true; geminiError = e;             // e.g. a rejected key: Groq may still help
+      startGroq(); check();
+    });
+  });
+}
+
 async function runWithFallback(request) {
   const failures = [];
   const state = { startedAt: Date.now(), lastError: null, tried: 0 };
@@ -967,6 +997,13 @@ async function runWithFallback(request) {
 
   // Pass 1 skips models that are resting. Pass 2 (only if nothing could even be tried) ignores the rest.
   for (const respectRest of [true, false]) {
+    // Gemini first and Groq can help: if Gemini is slow (HEDGE_MS) or breaks, Groq works at the same time; first good answer wins
+    if (lanes[0] === tryGemini && lanes.length === 2 && canUseGroq(request)) {
+      const won = await hedgedRun(request, failures, state, respectRest);
+      if (won) return won;
+      if (state.tried > 0) break;
+      continue;
+    }
     for (const lane of lanes) {
       const done = await lane(request, failures, state, respectRest);
       if (done) return done;
@@ -3321,7 +3358,7 @@ function cleanQuiz(raw) {
    GET  /api/stats?days=14                          for the owner's stats.html page (needs the stats key)
    Stored once per day as "usage-YYYY-MM-DD" in the same store as lessons. No names, emails or phone numbers.
    --------------------------------------------------------- */
-const TRACK_EVENTS = new Set(["open", "code_prompt", "code_entered", "upload", "cards_ready"]);
+const TRACK_EVENTS = new Set(["open", "code_prompt", "code_entered", "upload", "cards_ready", "rate1", "rate2", "rate3", "rate4", "rate5"]);
 const usageDays = new Map();          // day -> { data, dirty, timer }
 
 async function usageDay(day) {

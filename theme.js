@@ -107,10 +107,7 @@
       who.textContent = user.name || user.email;
       var out = document.createElement("button");
       out.type = "button"; out.textContent = "Log out";
-      out.addEventListener("click", async function () {
-        try { await authLogOut(); } catch (e) { /* fine */ }
-        window.location.href = "generate.html";
-      });
+      out.addEventListener("click", function () { menu.hidden = true; logOutWithFeedback("generate.html"); });
       var settingsLink = document.createElement("a");
       settingsLink.href = "settings.html"; settingsLink.textContent = "Settings"; settingsLink.className = "shell-menu-link";
       menu.append(who, settingsLink, out);

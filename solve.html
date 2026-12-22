@@ -14,10 +14,12 @@
   <main class="sv">
     <h1>TMA helper</h1>
     <p class="sv-sub">Share up to 10 screenshots (a whole TMA), or type a question. You get the answer, the reason, and where it is in <strong>your</strong> course material.</p>
-    <div class="sv-install" data-install hidden>
-      <p><strong>Tip: install Edovion as an app.</strong> Once it is installed, you can share TMA screenshots straight from your gallery to Edovion, no copying or uploading. (Works on Android Chrome.)</p>
+    <div class="sv-install" data-install hidden id="tipBox">
+      <p><strong>Tip:</strong> install Edovion as an app to share TMA screenshots straight from your gallery (Android Chrome).</p>
       <button type="button" class="sv-install-btn" data-install-btn>Install app</button>
+      <button type="button" class="sv-tip-x" id="tipX" aria-label="Close tip">&times;</button>
     </div>
+    <script>try{if(localStorage.getItem("tmaTipX")==="1"){var t=document.getElementById("tipBox");t.removeAttribute("data-install");t.style.display="none"}}catch(e){}document.getElementById("tipX").addEventListener("click",function(){var t=document.getElementById("tipBox");t.removeAttribute("data-install");t.hidden=true;t.style.display="none";try{localStorage.setItem("tmaTipX","1")}catch(e){}})</script>
 
     <section class="sv-step">
       <h2>1. Your course</h2>

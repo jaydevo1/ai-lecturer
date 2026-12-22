@@ -73,3 +73,8 @@ details.sv-ans > summary::-webkit-details-marker { display: none; }
 .sv-install { margin: 12px 0; padding: 12px 14px; border: 1px dashed var(--accent); border-radius: 14px; font-size: .92rem; line-height: 1.45; }
 .sv-install p { margin: 0 0 8px; }
 .sv-install-btn { padding: 9px 16px; border: 0; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #fff; font: inherit; font-weight: 700; }
+
+.sv-install { position: relative; display: flex; align-items: center; gap: 10px; padding: 10px 40px 10px 12px; }
+.sv-install p { margin: 0; flex: 1; font-size: .88rem; line-height: 1.35; }
+.sv-install-btn { flex: none; padding: 8px 14px; }
+.sv-tip-x { position: absolute; top: 4px; right: 6px; border: 0; background: none; font-size: 1.4rem; line-height: 1; color: inherit; opacity: .6; cursor: pointer; }

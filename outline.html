@@ -12,7 +12,7 @@
 </head>
 <body data-nav="courses">
   <header class="topbar">
-    <a class="back-link" href="generate.html">&larr; New upload</a>
+    <a class="back-link" href="generate.html">&larr; Home</a>
     <p class="topbar-label" id="docMeta">Your material</p>
     <h1 class="topbar-title" id="docTitle">Loading...</h1>
   </header>
@@ -21,7 +21,8 @@
 
     <!-- Teaching choices (shared with the upload page) -->
     <section class="card prefs-card" aria-label="How should it teach?">
-      <h2>How should it teach?</h2>
+      <div class="prefs-row"><span>Teaching style: <b id="styleName">Full Lesson</b></span><button type="button" class="prefs-toggle" id="prefsToggle" aria-expanded="false">Change</button></div>
+      <div id="prefsBody" hidden>
       <div class="prefs">
       <div class="field">
         <label for="levelSelect">Level</label>
@@ -44,6 +45,7 @@
       <div class="field">
         <label for="approachSelect">Approach</label>
         <select id="approachSelect"></select>
+      </div>
       </div>
       </div>
     </section>

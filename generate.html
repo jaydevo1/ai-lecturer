@@ -16,7 +16,24 @@
     <div class="account-bar" id="accountBar" hidden></div>
 
     <h1 id="pageGreeting">Make a lesson</h1>
-    <p class="intro">Upload your course material and pick a section to be taught, or paste some text.</p>
+
+    <!-- Guests see this instead of a small grey note: what Edovion is and the two buttons -->
+    <section class="guest-hero" id="guestHero" hidden>
+      <h2>Your own AI lecturer for every NOUN course</h2>
+      <p>Upload your course PDF and get lessons, summary cards, exam practice and TMA help.</p>
+      <a class="gh-primary" href="login.html?mode=signup">Create free account</a>
+      <a class="gh-secondary" href="login.html">I already have an account</a>
+      <small>Free to start. Higher limits for your first 3 days.</small>
+    </section>
+
+    <!-- Logged in: the welcome gift (day 1 of 3...) or a quick look at what is left today -->
+    <section class="welcome-card" id="welcomeCard" hidden>
+      <div class="wc-top"><span class="wc-badge" id="wcBadge"></span><span class="wc-dots" id="wcDots"></span></div>
+      <p id="wcText"></p>
+      <a href="settings.html" class="wc-link">See all my limits</a>
+    </section>
+
+    <p class="intro">Upload your course material, or paste some text.</p>
 
     <!-- Back to the last course you opened (theme.js shows it when there is one) -->
     <a class="continue-card" id="continueCard" href="outline.html" hidden>
@@ -67,7 +84,7 @@
     <!-- Option 1: upload a file -->
     <section class="card">
       <h2>1. Upload a PDF or photos</h2>
-      <p class="hint">One PDF that has selectable text, or up to 6 photos of pages (PNG, JPG or WEBP). About 14 MB in total.</p>
+      <p class="hint">One PDF with selectable text, or up to 6 photos of pages. About 14 MB.</p>
       <form id="uploadForm" class="form">
         <input type="file" id="fileInput" accept=".pdf,application/pdf,image/png,image/jpeg,image/webp" multiple>
         <button class="btn-generate" id="uploadBtn" type="submit">Upload and build contents</button>

@@ -172,7 +172,13 @@ async function loadSavedMaterial() {
         docs.sort(function (a, b) { return ids.indexOf(a.docId) - ids.indexOf(b.docId); });   // newest first
       }
     }
-    if (docs.length === 0) return;
+    // "Continue where you stopped" only for a course that is really in THIS account's list
+    const lastId = (function () { try { return localStorage.getItem("lastDocId") || ""; } catch (e) { return ""; } })();
+    const contCard = document.getElementById("continueCard");
+    const hit = docs.find(function (d) { return d.docId === lastId; });
+    if (lastId && !hit) { forgetLastCourse(); if (contCard) contCard.hidden = true; }
+    else if (hit && contCard) { contCard.querySelector("span").firstChild.textContent = "Continue: " + (hit.courseTitle || hit.name); }
+    if (docs.length === 0) { if (contCard) contCard.hidden = true; return; }
 
     list.replaceChildren();
     docs.forEach(function (doc) {
@@ -213,5 +219,36 @@ async function loadSavedMaterial() {
 }
 
 renderAccountBar(document.getElementById("accountBar"));
+
+/* ---------- Guest hero, welcome gift and "what is left today" ---------- */
+(function () {
+  const loggedIn = Boolean(getSession());
+  const bar = document.getElementById("accountBar");
+  if (!loggedIn) {
+    const hero = document.getElementById("guestHero");
+    if (hero && accountsReady()) { hero.hidden = false; if (bar) bar.hidden = true; document.querySelector(".intro").hidden = true; }
+    return;
+  }
+  if (bar) { bar.replaceChildren(); const t = document.createElement("span"); const u = getSession().user || {}; t.textContent = "Signed in as " + (u.name || u.email); const out = document.createElement("button"); out.type = "button"; out.className = "account-link"; out.textContent = "Log out"; out.addEventListener("click", function () { logOutWithFeedback(); }); bar.append(t, out); }
+  apiFetch("/api/usage").then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+    if (!data || !data.limits) return;
+    const left = function (k) { return Math.max(0, (data.limits[k] || 0) - ((data.used && data.used[k]) || 0)); };
+    const plural = function (n, one, many) { return n + " " + (n === 1 ? one : many); };
+    const card = document.getElementById("welcomeCard"), badge = document.getElementById("wcBadge"), dots = document.getElementById("wcDots"), text = document.getElementById("wcText");
+    const today = plural(left("lesson"), "new lesson", "new lessons") + ", " + plural(left("exam"), "exam practice", "exam practices") + " and " + plural(left("solve"), "TMA session", "TMA sessions");
+    if (data.trial && data.trial.active) {
+      const total = data.trial.totalDays || 3, day = Math.min(total, Math.max(1, total - data.trial.daysLeft + 1));
+      badge.textContent = "\u{1F381} Welcome gift \u00B7 Day " + day + " of " + total;
+      dots.replaceChildren();
+      for (let i = 1; i <= total; i++) { const d = document.createElement("i"); if (i <= day) d.className = "on"; dots.append(d); }
+      text.textContent = (day === total ? "Last day of your welcome gift. After today the normal free limits apply. " : "Higher daily limits for " + plural(total - day + 1, "more day", "more days") + ". ") + "Today you can make " + today + ".";
+    } else {
+      badge.textContent = "Your free use today";
+      dots.replaceChildren();
+      text.textContent = "You can make " + today + ". Limits reset at midnight.";
+    }
+    card.hidden = false;
+  }).catch(function () { /* the card stays hidden */ });
+})();
 maybeWelcomePrompt();
 loadSavedMaterial();

@@ -159,3 +159,9 @@ select[hidden] { display: none; }
 .prefs-card { padding: 14px; margin-bottom: 14px; }
 .prefs-card h2 { margin: 0 0 10px; font-size: 1.05rem; }
 .prefs-card .prefs { margin-bottom: 0; }
+
+.prefs-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.prefs-row b { color: var(--accent, #4a5bff); }
+.prefs-toggle { border: 1.5px solid var(--accent, #4a5bff); background: transparent; color: var(--accent, #4a5bff); border-radius: 20px; padding: 6px 16px; font: inherit; font-weight: 700; cursor: pointer; }
+#prefsBody { margin-top: 12px; }
+#prefsBody[hidden] { display: none; }

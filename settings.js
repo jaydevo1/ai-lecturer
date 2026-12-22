@@ -25,11 +25,7 @@ if (session && session.user) {
   accountBody.append(row("Name", session.user.name || "(not set)"), row("Email", session.user.email || ""));
   const out = document.createElement("button");
   out.type = "button"; out.className = "set-btn danger"; out.textContent = "Log out";
-  out.addEventListener("click", async function () {
-    out.disabled = true;
-    try { await authLogOut(); } catch (e) { /* fine */ }
-    window.location.href = "generate.html";
-  });
+  out.addEventListener("click", function () { logOutWithFeedback("generate.html"); });
   accountBody.append(out);
   loadUsage();
 } else {

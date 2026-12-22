@@ -22,7 +22,7 @@ const PREFS_KEY = "lecturerPrefs";
 
 // Used when nothing is saved yet. Revision mode is the default: quick key points for exam study.
 // (Study mode (value "exam") = full detail in the material's exact wording; Explain = teaches freely.)
-const DEFAULT_PREFS = { level: "University", difficulty: "Standard", approach: "revision" };
+const DEFAULT_PREFS = { level: "University", difficulty: "Standard", approach: "exam" };
 
 // The three approaches, shown as buttons instead of a drop-down so nobody forgets they exist
 const APPROACHES = [
@@ -35,7 +35,7 @@ function loadPrefs() {
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
     // Choices saved before Revision mode existed: start again from the new default approach
-    if (saved.approachV !== 2) delete saved.approach;
+    if (saved.approachV !== 3) delete saved.approach;
     return Object.assign({}, DEFAULT_PREFS, saved);
   } catch (error) {
     return Object.assign({}, DEFAULT_PREFS);   // storage blocked or broken: use defaults
@@ -44,7 +44,7 @@ function loadPrefs() {
 
 function savePrefs(prefs) {
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify(Object.assign({}, prefs, { approachV: 2 })));
+    localStorage.setItem(PREFS_KEY, JSON.stringify(Object.assign({}, prefs, { approachV: 3 })));
   } catch (error) {
     // not saving is fine, the page still works
   }
@@ -240,10 +240,57 @@ function authGoogle(nextPageName) {
   location.href = APP_CONFIG.supabaseUrl + "/auth/v1/authorize?provider=google&redirect_to=" + encodeURIComponent(back);
 }
 
+// "Continue where you stopped" belongs to ONE account: forget it when the account changes
+function forgetLastCourse() {
+  try {
+    const id = localStorage.getItem("lastDocId");
+    if (id) localStorage.removeItem("lastTopic:" + id);
+    localStorage.removeItem("lastDocId");
+  } catch (error) { /* fine */ }
+}
+
+// Asks "How was your experience?" (rating buttons, Skip) and THEN logs out. Always logs out, whatever they choose.
+function logOutWithFeedback(goTo) {
+  return new Promise(function (resolve) {
+    const finish = async function () {
+      wrap.remove();
+      try { await authLogOut(); } catch (error) { /* fine */ }
+      if (goTo) window.location.href = goTo; else window.location.reload();
+      resolve();
+    };
+    const wrap = document.createElement("div");
+    wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
+    wrap.style.cssText = "position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(8,12,30,.6);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif";
+    const card = document.createElement("div");
+    card.style.cssText = "width:min(360px,100%);background:var(--card,#fff);color:var(--ink,#1c2340);border-radius:20px;padding:22px 20px;box-shadow:0 20px 50px rgba(0,0,0,.35);text-align:center";
+    const h = document.createElement("h2"); h.textContent = "How was your experience?"; h.style.cssText = "margin:0 0 6px;font-size:1.2rem";
+    const p = document.createElement("p"); p.textContent = "One tap helps us make Edovion better for NOUN students."; p.style.cssText = "margin:0 0 16px;font-size:.92rem;opacity:.75";
+    const row = document.createElement("div"); row.style.cssText = "display:flex;justify-content:space-between;gap:6px;margin-bottom:16px";
+    [["\u{1F61E}", "Bad"], ["\u{1F615}", "Not great"], ["\u{1F642}", "Okay"], ["\u{1F60A}", "Good"], ["\u{1F929}", "Great"]].forEach(function (f, i) {
+      const b = document.createElement("button"); b.type = "button";
+      b.innerHTML = '<span style="font-size:1.9rem;display:block;line-height:1.1">' + f[0] + '</span><small style="font-size:.7rem;opacity:.7">' + f[1] + '</small>';
+      b.style.cssText = "flex:1;border:1.5px solid var(--line,#dfe3f5);background:transparent;color:inherit;border-radius:14px;padding:10px 2px;cursor:pointer";
+      b.addEventListener("click", function () {
+        if (window.trackEvent) window.trackEvent("rate" + (i + 1));
+        row.remove(); p.textContent = "Thank you! Your answer was saved.";
+        const fb = window.APP_CONFIG && window.APP_CONFIG.feedbackUrl;
+        if (fb) { const a = document.createElement("a"); a.href = fb; a.target = "_blank"; a.rel = "noopener"; a.textContent = "Tell us more (1 minute)"; a.style.cssText = "display:block;margin:0 0 12px;color:var(--accent,#4a5bff);font-weight:600"; card.insertBefore(a, skip); }
+        skip.textContent = "Log out";
+      });
+      row.append(b);
+    });
+    const skip = document.createElement("button"); skip.type = "button"; skip.textContent = "Skip and log out";
+    skip.style.cssText = "width:100%;border:none;background:var(--accent,#4a5bff);color:#fff;border-radius:12px;padding:12px;font:inherit;font-weight:700;cursor:pointer";
+    skip.addEventListener("click", finish);
+    card.append(h, p, row, skip); wrap.append(card); document.body.append(wrap);
+  });
+}
+
 async function authLogOut() {
   const session = getSession();
   clearSession();
   clearLocalGuestData();            // the next person on this browser starts clean
+  forgetLastCourse();
   if (session && session.access_token) { try { await authCall("logout", {}, session.access_token); } catch (error) { /* fine */ } }
 }
 
@@ -274,7 +321,7 @@ function renderAccountBar(container) {
     text.textContent = "Signed in as " + (session.user.name || session.user.email) + ". Your PDFs and progress are saved to your account.";
     const out = document.createElement("button");
     out.type = "button"; out.className = "account-link"; out.textContent = "Log out";
-    out.addEventListener("click", async function () { await authLogOut(); window.location.reload(); });
+    out.addEventListener("click", function () { logOutWithFeedback(); });
     container.append(text, out);
   } else {
     text.textContent = "You are browsing as a guest. Create a free account to upload, learn and practise.";
@@ -466,7 +513,9 @@ async function postJson(path, body) {
     // fetch itself failed: the server is not running or not reachable
     throw new Error(IS_LOCAL
       ? "Cannot reach the server. Is it running? (npm start in the server folder)"
-      : "Cannot reach the server. It may be waking up. Wait one minute and try again.");
+      : (navigator.onLine === false
+          ? "No internet connection. Check your network (data or Wi-Fi), then try again."
+          : "Could not reach Edovion. Check that your network is working. If it is, the server may be waking up: wait one minute and try again."));
   }
 
   let data = {};
@@ -487,11 +536,11 @@ function startWaitTimer(show, label) {
   show(label + "... 0s");
   const timer = setInterval(function () {
     seconds++;
-    if (seconds < 40) {
-      show(label + "... " + seconds + "s");
-    } else {
-      show(label + "... " + seconds + "s. Google is slow right now and the server is retrying. Please keep this page open.");
-    }
+    let more = "";
+    if (seconds >= 60) more = " This is taking longer than usual. The AI is busy, so Edovion is switching to a backup. Please keep this page open.";
+    else if (seconds >= 30) more = " Still working. Busy times can take up to 2 minutes.";
+    else if (seconds >= 12) more = " Still working. Longer material takes longer.";
+    show(label + "... " + seconds + "s." + more);
   }, 1000);
   return function stop() { clearInterval(timer); };
 }

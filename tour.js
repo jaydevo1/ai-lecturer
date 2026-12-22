@@ -93,6 +93,7 @@
     const st = document.createElement("style"); st.textContent = css; document.head.append(st);
     main.append(link);
     let seen = false; try { seen = localStorage.getItem(FLAG) === "1"; } catch (e) { /* fine */ }
-    if (!seen || /[?&]tour=1/.test(location.search)) setTimeout(start, 1200);
+    const loggedIn = typeof getSession === "function" && getSession();   // guests get the sign-up pop-up first; the tour waits until they are in
+    if ((!seen && loggedIn) || /[?&]tour=1/.test(location.search)) setTimeout(start, 1200);
   });
 })();
