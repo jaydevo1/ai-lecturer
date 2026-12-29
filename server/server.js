@@ -871,11 +871,20 @@ function healthReport() {
 //   GROQ_FIRST=off (default): Gemini first, Groq last backup.   light: small text jobs go to Groq first.   all: every text job.
 const GROQ_FIRST = (process.env.GROQ_FIRST || "off").trim().toLowerCase();
 const LIGHT_MAX_CHARS = Number(process.env.LIGHT_MAX_CHARS) || 7000;
+// Is this job full of maths or calculations? Groq's free models are weaker at those, so they stay with Gemini.
+function looksMathy(request) {
+  const text = request.parts.map(function (p) { return String(p.text || ""); }).join(" ").slice(0, 20000);
+  const ops = (text.match(/\d\s*[=+\-\u00d7\u00f7*\/^]\s*[\dxyn(]/g) || []).length + (text.match(/\\frac|\\lim|\\int|\\sqrt|\\sum|dy\/dx|d\/dx|\u222b|\u221a/g) || []).length * 3;
+  const words = (text.match(/\b(derivative|differentiat\w*|integra\w*|equation|limit|calculate|evaluate|solve|formula|velocity|acceleration|voltage|resistance|molar|moles?|gradient|matrix|vector)\b/gi) || []).length;
+  return ops >= 6 || words >= 8;
+}
+// GROQ_FIRST=off (default): Gemini first for everything.
+// GROQ_FIRST=light: only the small jobs tagged prefer:"groq" (quiz, summary cards, questions to the lecturer) go to Groq first, and only when they are NOT maths. Lessons, TMA, method cards, pictures and PDFs always start with Gemini.
+// GROQ_FIRST=all: every text job that fits goes to Groq first.
 function groqGoesFirst(request) {
   if (!canUseGroq(request) || GROQ_FIRST === "off") return false;
   if (GROQ_FIRST === "all") return true;
-  const size = request.parts.reduce(function (n, p) { return n + String(p.text || "").length; }, 0) + String(request.systemText || "").length;
-  return size <= LIGHT_MAX_CHARS;
+  return request.prefer === "groq" && !looksMathy(request);
 }
 
 async function tryGemini(request, failures, state, respectRest) {
@@ -2883,6 +2892,7 @@ app.post("/api/ask", async function (req, res) {
   try {
     const out = await runWithFallback({
       systemText: TEACHING_PROMPT + ASK_PROMPT + MATH_RULES + DRAWING_RULES,
+      prefer: "groq",
       parts: [{ text: prompt }],
       schema: ASK_SCHEMA,
       temperature: 0.7
@@ -3323,6 +3333,8 @@ You write a short quiz that tests whether a learner understood a lesson.
 - explanation: 1 or 2 plain sentences saying why the right answer is right.
 - topic: 2 to 5 words naming the idea being tested.
 - Questions must be independent of each other and clear on their own.
+- Ask about the idea itself, like an exam would. NEVER ask about the document, unit, lesson, page or section ("What does this unit discuss?", "What does the material say about...", "Which topic is covered here?").
+- Prefer short, exam-style questions: a definition, naming a term, a type or a feature, who proposed it, which one is the odd one out, what a step or formula is used for.
 `;
 
 // Shuffles the options so the right answer is not always in the same place
@@ -3716,7 +3728,7 @@ app.post("/api/cards", async function (req, res) {
     '\n\nStudy material:\n"""\n' + sourceText + '\n"""';
 
   async function textCards() {
-    const out = await runWithFallback({ systemText: CARDS_PROMPT, parts: [{ text: prompt }], schema: CARDS_SCHEMA, temperature: 0.3 });
+    const out = await runWithFallback({ systemText: CARDS_PROMPT, prefer: "groq", parts: [{ text: prompt }], schema: CARDS_SCHEMA, temperature: 0.3 });
     return { model: out.model, cards: cleanCards(out.result, sourceText) };
   }
   async function mathCards() {
@@ -3925,6 +3937,7 @@ app.post("/api/quiz", async function (req, res) {
   try {
     const out = await runWithFallback({
       systemText: QUIZ_PROMPT,
+      prefer: "groq",
       parts: [{ text: prompt }],
       schema: QUIZ_SCHEMA,
       temperature: 0.7
@@ -3974,7 +3987,7 @@ app.listen(PORT, HOST, function () {
   console.log("AI Lecturer server running at http://" + HOST + ":" + PORT);
   console.log(ACCESS_CODE ? "Access code is ON (daily limit " + DAILY_LIMIT + " per visitor)." : "Access code is OFF (fine on your own computer).");
   console.log("Models, in order: " + MODEL_LIST.join(" -> ") + (GROQ_KEY ? " -> " + GROQ_MODELS.map(function (m) { return "groq:" + m; }).join(" -> ") + " (last backup)" : "  (no Groq backup: add GROQ_API_KEY to use one)"));
-  console.log("Groq goes first for: " + GROQ_FIRST + (GROQ_FIRST === "light" ? " (jobs under " + LIGHT_MAX_CHARS + " characters)" : ""));
+  console.log("Groq goes first for: " + GROQ_FIRST + (GROQ_FIRST === "light" ? " (quizzes, summary cards and questions to the lecturer, unless they are maths)" : ""));
   console.log("Time limit per try: " + TIMEOUT_MS / 1000 + "s, per request: " + TOTAL_MS / 1000 + "s");
   checkGroqKey();
 });
