@@ -75,12 +75,15 @@ function setFace(name) {
 // video clips (gestures, head turns, glances) and small mouth / blink overlays.
 // If anything fails to load, the old round photo tile stays (nothing breaks).
 // =====================================================================
-const BOX_DIR = "images/lecturer/";
-// Where each overlay sits inside the box, in percent of the box (made by the picture script)
-const BOX_GEO = {
-  m: { left: 33.924, top: 20.566, w: 30.886, h: 19.245 },       // all mouth shapes share one place
-  blink: { left: 30.633, top: 12.736, w: 37.468, h: 12.83 }
+// Two sets: the man (images/lecturer/) and the woman (images/lecturer_f/). Each has its own pictures and its own mouth / blink places.
+const BOX_SETS = {
+  male: { dir: "images/lecturer/", geo: {
+    m: { left: 33.924, top: 20.566, w: 30.886, h: 19.245 },       // all mouth shapes share one place
+    blink: { left: 30.633, top: 12.736, w: 37.468, h: 12.83 } } },
+  female: { dir: "images/lecturer_f/", geo: {m: {left: 38.773, top: 25.174, w: 23.727, h: 12.153}, blink: {left: 38.773, top: 17.795, w: 21.991, h: 5.816}} }
 };
+let BOX_DIR = BOX_SETS.male.dir;
+let BOX_GEO = BOX_SETS.male.geo;
 const BOX_GESTURES = ["gA", "gB", "gC"];                       // while he speaks: one hand, two hands, pinch
 const BOX_HEADS = ["hl", "hr", "hd"];                          // in pauses: head turns left / right, dips down
 const BOX_EYES = ["el", "er", "ed"];                           // quick eye glances
@@ -99,17 +102,10 @@ function boxPosition(el, g) {
   el.style.width = g.w + "%"; el.style.height = g.h + "%";
 }
 
-function boxInit() {
-  if (!boxEl) return;
-  boxInnerEl = document.getElementById("boxInner");
-  const base = document.getElementById("boxBase");
-  boxMouthEl = document.createElement("img");
-  boxMouthEl.className = "box-mouth"; boxMouthEl.alt = ""; boxPosition(boxMouthEl, BOX_GEO.m); boxMouthEl.style.visibility = "hidden";
-  boxBlinkEl = document.createElement("img");
-  boxBlinkEl.className = "box-blink"; boxBlinkEl.alt = ""; boxPosition(boxBlinkEl, BOX_GEO.blink); boxBlinkEl.style.visibility = "hidden";
-  boxBlinkEl.src = BOX_DIR + "blink.webp";
-  ["ah", "eh", "oo", "fv"].forEach(function (s) { new Image().src = BOX_DIR + "m-" + s + ".webp"; });
-  // One small video per clip. Each starts and ends exactly on the base picture, so the swap is invisible.
+// One small video per clip. Each starts and ends exactly on the base picture, so the swap is invisible.
+function boxBuildClips() {
+  Object.keys(boxClips).forEach(function (n) { try { boxClips[n].pause(); boxClips[n].remove(); } catch (e) {} });
+  boxClips = {};
   BOX_GESTURES.concat(BOX_HEADS, BOX_EYES).forEach(function (name) {
     const v = document.createElement("video");
     v.className = "box-clip"; v.muted = true; v.playsInline = true; v.preload = "auto";
@@ -119,8 +115,40 @@ function boxInit() {
     v.addEventListener("ended", function () { boxClipDone(name); });
     v.addEventListener("error", function () { boxLog("clip " + name + " failed to load (code " + (v.error && v.error.code) + ")"); delete boxClips[name]; });
     boxClips[name] = v;
-    boxInnerEl.appendChild(v);
+    boxInnerEl.insertBefore(v, boxInnerEl.children[1] || null);
   });
+}
+
+// Switch between the man and the woman (own pictures, own mouth and blink places)
+function boxUseSet(gender) {
+  const set = gender === "female" ? BOX_SETS.female : BOX_SETS.male;
+  if (set.dir === BOX_DIR) return;
+  BOX_DIR = set.dir; BOX_GEO = set.geo;
+  if (!boxInnerEl) return;
+  boxReady = false; boxRefresh();
+  clearTimeout(boxWatchdog);
+  boxBusy = ""; boxCurrentClip = null; boxEl.classList.remove("busy-head");
+  boxPosition(boxMouthEl, BOX_GEO.m); boxMouthEl.style.visibility = "hidden";
+  boxPosition(boxBlinkEl, BOX_GEO.blink); boxBlinkEl.style.visibility = "hidden";
+  boxBlinkEl.src = BOX_DIR + "blink.webp";
+  ["ah", "eh", "oo", "fv"].forEach(function (x) { new Image().src = BOX_DIR + "m-" + x + ".webp"; });
+  boxBuildClips();
+  const base = document.getElementById("boxBase");
+  base.src = BOX_DIR + "base.webp";           // its "load" event sets boxReady again
+}
+
+function boxInit() {
+  if (!boxEl) return;
+  if (lecturerGender === "female") { BOX_DIR = BOX_SETS.female.dir; BOX_GEO = BOX_SETS.female.geo; document.getElementById("boxBase").src = BOX_DIR + "base.webp"; }
+  boxInnerEl = document.getElementById("boxInner");
+  const base = document.getElementById("boxBase");
+  boxMouthEl = document.createElement("img");
+  boxMouthEl.className = "box-mouth"; boxMouthEl.alt = ""; boxPosition(boxMouthEl, BOX_GEO.m); boxMouthEl.style.visibility = "hidden";
+  boxBlinkEl = document.createElement("img");
+  boxBlinkEl.className = "box-blink"; boxBlinkEl.alt = ""; boxPosition(boxBlinkEl, BOX_GEO.blink); boxBlinkEl.style.visibility = "hidden";
+  boxBlinkEl.src = BOX_DIR + "blink.webp";
+  ["ah", "eh", "oo", "fv"].forEach(function (s) { new Image().src = BOX_DIR + "m-" + s + ".webp"; });
+  boxBuildClips();
   boxInnerEl.appendChild(boxMouthEl);
   boxInnerEl.appendChild(boxBlinkEl);
   base.addEventListener("load", function () { boxReady = true; boxRefresh(); });
@@ -142,10 +170,10 @@ if (/[?&]lecdebug=1/.test(location.search)) {
   }, 500);
 }
 
-// The box shows for the male lecturer (the female set keeps the round tile for now)
+// The box shows for both lecturers; the round tile stays only while the box pictures are not loaded
 function boxRefresh() {
   if (!stageEl) return;
-  const on = boxReady && lecturerGender !== "female";
+  const on = boxReady;
   stageEl.classList.toggle("has-box", on);
   if (boxEl) boxEl.hidden = !on;
 }
@@ -948,6 +976,7 @@ function applyLecturer(gender) {
   if (faceImgEl) faceImgEl.src = FACES[currentFace] || FACES.closed;
   const picker = document.getElementById("lecturerSelect");
   if (picker) picker.value = lecturerGender;
+  boxUseSet(lecturerGender);
   boxRefresh();
 }
 
