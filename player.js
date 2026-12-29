@@ -1758,7 +1758,39 @@ const checkBarEl = document.getElementById("checkBar");
 let checkOpen = false;
 
 function speakOneLine(text, done) {
-  if (!speechSupported || isMuted) { setTimeout(done, 900); return; }
+  if (isMuted) { setTimeout(done, 900); return; }
+  // Same voice as the lesson: if the app voice (or the Gemini voice) is on, use it for these short lines too
+  if (cloudActive() && text.length < 200) {
+    let fired = false;
+    function once() { if (!fired) { fired = true; done(); } }
+    const myToken = speakToken;
+    getClip(text).then(function (buffer) {
+      if (myToken !== speakToken) { once(); return; }
+      ensureAudio();
+      const source = audioCtx.createBufferSource();
+      source.buffer = buffer;
+      source.playbackRate.value = speechSpeed;
+      source.connect(analyserNode);
+      gainNode.gain.value = 1;
+      clipGain = buffer.mouthGain || 5;
+      currentSource = source;
+      usingCloudAudio = true;
+      setSpeaking(true);
+      source.onended = function () {
+        if (currentSource === source) currentSource = null;
+        setSpeaking(false);
+        once();
+      };
+      source.start();
+    }).catch(function () { speakOneLinePhone(text, once); });
+    setTimeout(once, 12000);              // safety: never get stuck
+    return;
+  }
+  speakOneLinePhone(text, done);
+}
+
+function speakOneLinePhone(text, done) {
+  if (!speechSupported) { setTimeout(done, 900); return; }
   const u = new SpeechSynthesisUtterance(text);
   if (chosenVoice) { u.voice = chosenVoice; u.lang = chosenVoice.lang; } else u.lang = "en-GB";
   u.rate = 0.95 * speechSpeed;
