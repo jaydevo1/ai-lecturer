@@ -192,7 +192,9 @@ function sessionFromResponse(data, fallbackName) {
 }
 
 async function authSignUp(name, email, password) {
-  const data = await authCall("signup", { email: email, password: password, data: { name: name } });
+  // The link in the confirmation email must come back to THIS app's login page (not the bare github.io address)
+  const back = APP_CONFIG.loginPageUrl || (location.origin + location.pathname.replace(/[^\/]*$/, "") + "login.html");
+  const data = await authCall("signup?redirect_to=" + encodeURIComponent(back), { email: email, password: password, data: { name: name } });
   if (!data.access_token) return { needsConfirm: true };       // the project asks for email confirmation first
   const session = sessionFromResponse(data, name);
   saveSession(session);
