@@ -73,7 +73,7 @@ authForm.addEventListener("submit", async function (event) {
       if (!name) throw new Error("Please type your name.");
       const result = await authSignUp(name, email, password);
       if (result.needsConfirm) {
-        showStatus("Almost done: we sent a link to " + email + ". Open it, then come back and log in.", false);
+        showStatus("Almost done: we sent a link to " + email + ". Open it, then come back and log in. Can't see the email? Check your Spam or Junk folder.", false);
         authBtn.disabled = false;
         return;
       }

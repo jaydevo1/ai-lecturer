@@ -33,10 +33,10 @@
     ".tour-btn.go{background:linear-gradient(90deg,var(--accent,#4a63e7),var(--accent2,#7a6cf0));color:#fff;border:0}" +
     ".tour-link{display:block;margin:18px auto 0;background:none;border:0;color:var(--accent,#4a63e7);font:inherit;font-weight:600;cursor:pointer}";
 
-  let ring, block, bubble, index = 0, steps = [];
+  let ring, block, bubble, index = 0, steps = [], rafId = 0;
 
   function done() { try { localStorage.setItem(FLAG, "1"); } catch (e) { /* fine */ } }
-  function stop() { [ring, block, bubble].forEach(function (n) { if (n) n.remove(); }); window.removeEventListener("resize", place); ring = block = bubble = null; done(); }
+  function stop() { cancelAnimationFrame(rafId); [ring, block, bubble].forEach(function (n) { if (n) n.remove(); }); window.removeEventListener("resize", place); ring = block = bubble = null; done(); }
 
   function place() {
     if (!ring) return;
@@ -71,7 +71,14 @@
     btns.append(next); row.append(dots, btns);
     bubble.append(h, p, row);
     setTimeout(place, 60);
+    // The page can still be filling in (welcome gift card, your courses list) and push things down. So we look again
+    // a moment later and scroll to the thing once more, and the ring follows it on every frame.
+    [500, 1400, 2600].forEach(function (ms) {
+      setTimeout(function () { if (ring && steps[index] === s) { s.el.scrollIntoView({ block: "center", behavior: "auto" }); place(); } }, ms);
+    });
   }
+
+  function follow() { if (!ring) return; place(); rafId = requestAnimationFrame(follow); }
 
   function start() {
     steps = STEPS.map(function (s) { return { title: s.title, text: s.text, el: s.find() }; }).filter(function (s) { return s.el && s.el.offsetParent !== null; });
@@ -83,6 +90,7 @@
     document.body.append(block, ring, bubble);
     window.addEventListener("resize", place);
     index = 0; show();
+    rafId = requestAnimationFrame(follow);
   }
 
   window.addEventListener("load", function () {
@@ -94,6 +102,6 @@
     main.append(link);
     let seen = false; try { seen = localStorage.getItem(FLAG) === "1"; } catch (e) { /* fine */ }
     const loggedIn = typeof getSession === "function" && getSession();   // guests get the sign-up pop-up first; the tour waits until they are in
-    if ((!seen && loggedIn) || /[?&]tour=1/.test(location.search)) setTimeout(start, 1200);
+    if ((!seen && loggedIn) || /[?&]tour=1/.test(location.search)) setTimeout(start, 2200);
   });
 })();

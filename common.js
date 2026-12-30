@@ -509,7 +509,14 @@ async function apiFetch(path, options) {
     }
     if (response.status !== 401) return response;
 
-    // 401 = the server wants an access code
+    // 401 can mean two things. Only "needCode" means the server wants an access code.
+    // Anything else (for example "Log in first" after a login ran out) must NOT show the access-code box.
+    let wantsCode = false;
+    try { const info401 = await response.clone().json(); wantsCode = Boolean(info401 && info401.needCode); } catch (e) { wantsCode = false; }
+    if (!wantsCode) {
+      if (getSession()) { clearSession(); showSignupPrompt("expired"); }   // the login ran out: ask to log in again
+      return response;
+    }
     if (window.trackEvent) window.trackEvent("code_prompt");
     const typed = await askAccessCode();   // our own box: the browser prompt() leaves the phone keyboard stuck
     if (!typed) return response;                       // cancelled: give back the 401
