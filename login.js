@@ -73,8 +73,9 @@ authForm.addEventListener("submit", async function (event) {
       if (!name) throw new Error("Please type your name.");
       const result = await authSignUp(name, email, password);
       if (result.needsConfirm) {
-        showStatus("Almost done: we sent a link to " + email + ". Open it, then come back and log in. Can't see the email? Check your Spam or Junk folder.", false);
+        showStatus("", false);
         authBtn.disabled = false;
+        showCheckCard(email);
         return;
       }
     } else {
@@ -87,6 +88,50 @@ authForm.addEventListener("submit", async function (event) {
     showStatus(error.message, true);
     authBtn.disabled = false;
   }
+});
+
+// ---- "Check your email" card with Resend (one email a minute is the limit, so the button counts down) ----
+const checkCard = document.getElementById("checkCard");
+const resendBtn = document.getElementById("resendBtn");
+const checkStatus = document.getElementById("checkStatus");
+let checkEmail = "", resendTimer = 0;
+
+function startResendCountdown(seconds) {
+  clearInterval(resendTimer);
+  let left = seconds;
+  resendBtn.disabled = true;
+  resendBtn.textContent = "Resend email in " + left + "s";
+  resendTimer = setInterval(function () {
+    left--;
+    if (left <= 0) { clearInterval(resendTimer); resendBtn.disabled = false; resendBtn.textContent = "Resend email"; }
+    else resendBtn.textContent = "Resend email in " + left + "s";
+  }, 1000);
+}
+
+function showCheckCard(email) {
+  checkEmail = email;
+  document.getElementById("checkEmail").textContent = email;
+  checkStatus.textContent = ""; checkStatus.classList.remove("is-error");
+  formCard.hidden = true; checkCard.hidden = false;
+  startResendCountdown(60);
+  window.scrollTo(0, 0);
+}
+
+resendBtn.addEventListener("click", async function () {
+  resendBtn.disabled = true; resendBtn.textContent = "Sending...";
+  checkStatus.classList.remove("is-error");
+  try {
+    await authResend(checkEmail);
+    checkStatus.textContent = "Sent again. It can take a minute to arrive.";
+  } catch (error) {
+    checkStatus.textContent = error.message; checkStatus.classList.add("is-error");
+  }
+  startResendCountdown(60);
+});
+
+document.getElementById("checkBack").addEventListener("click", function () {
+  clearInterval(resendTimer);
+  checkCard.hidden = true; formCard.hidden = false; setMode("signup");
 });
 
 // Already logged in? Say so instead of showing the form.
@@ -120,7 +165,7 @@ async function finishGoogleLogin() {
   const token = h.get("access_token");
   if (!token) return;
   formCard.hidden = false; alreadyCard.hidden = true;
-  showStatus("Signing you in with Google...", false);
+  showStatus(h.get("type") === "signup" ? "Email confirmed! Signing you in..." : "Signing you in with Google...", false);
   try {
     const response = await fetch(APP_CONFIG.supabaseUrl + "/auth/v1/user", { headers: { apikey: APP_CONFIG.supabaseKey, Authorization: "Bearer " + token } });
     const user = await response.json();

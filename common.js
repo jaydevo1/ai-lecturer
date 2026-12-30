@@ -201,6 +201,12 @@ async function authSignUp(name, email, password) {
   return { session: session };
 }
 
+// Sends the confirmation email again (Supabase allows one per minute for the same address)
+async function authResend(email) {
+  const back = APP_CONFIG.loginPageUrl || (location.origin + location.pathname.replace(/[^\/]*$/, "") + "login.html");
+  await authCall("resend?redirect_to=" + encodeURIComponent(back), { type: "signup", email: email });
+}
+
 async function authLogIn(email, password) {
   const data = await authCall("token?grant_type=password", { email: email, password: password });
   const session = sessionFromResponse(data);

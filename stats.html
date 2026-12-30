@@ -111,6 +111,10 @@
           var row = el("div", "row");
           row.append(stat("opened the link", d.visitors), stat("asked for code", d.people.code_prompt), stat("entered code", d.people.code_entered), stat("uploaded a PDF", d.people.upload), stat("made exam cards", d.people.cards_ready));
           card.append(row);
+          // The smiles people tap when they log out ("How was your experience?")
+          var rrow = el("div", "row");
+          rrow.append(stat("\u{1F61E} Bad", d.people.rate1), stat("\u{1F615} Not great", d.people.rate2), stat("\u{1F642} Okay", d.people.rate3), stat("\u{1F60A} Good", d.people.rate4), stat("\u{1F929} Great", d.people.rate5));
+          card.append(rrow);
           if (d.list.length) {
             var det = el("details");
             det.append(el("summary", "", "Visitors today (" + d.list.length + ")"));
