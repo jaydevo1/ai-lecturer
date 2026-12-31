@@ -172,12 +172,17 @@ const TRIAL_LIMITS = Object.assign({ lesson: 15, ask: 15, quiz: 10, cards: 10, m
 const trialCache = new Map();       // deviceId -> { startedAt } or { none: true, until }
 let trialWarned = false;
 
+function trialLog(req, what) {      // one short line in the Render logs per decision, so we can see why a gift was given or refused
+  try { console.log("[trial] user=" + String(req.user ? req.user.id : "-").slice(0, 8) + " device=" + String(req.get("x-device-id") || "-").slice(0, 8) + " ip=" + req.ip + " -> " + what); } catch (e) { /* never break a request for a log line */ }
+}
+
 async function trialFor(req) {
   if (String(process.env.WELCOME_TRIAL || "").trim() === "0") return null;
   const deviceId = String(req.get("x-device-id") || "");
   const userId = req.user ? req.user.id : null;
   const deviceOk = /^[A-Za-z0-9_-]{16,64}$/.test(deviceId);
   if (!deviceOk && !userId) return null;
+  if (!deviceOk) trialLog(req, "no valid device id header (gift given without the one-per-phone check)");
   const now = Date.now();
   // The trial belongs to the ACCOUNT (the same days on every phone and browser), and one device gives one trial.
   const key = userId ? "u:" + userId : "d:" + deviceId;
@@ -189,18 +194,19 @@ async function trialFor(req) {
       if (userId) { const mine = await store.trialLoadByUser(userId); if (mine) hit = { startedAt: mine.startedAt, saved: false }; }
       if (!hit && deviceOk) {
         const row = await store.trialLoad(deviceId);
-        if (row && row.userId && row.userId !== userId) { trialCache.set(key, { none: true, until: now + 3600000 }); return null; }   // this device already gave its trial to another account
+        if (row && row.userId && row.userId !== userId) { trialLog(req, "REFUSED: this phone already gave its gift to user " + String(row.userId).slice(0, 8)); trialCache.set(key, { none: true, until: now + 3600000 }); return null; }   // this device already gave its trial to another account
         if (row) hit = { startedAt: row.startedAt, saved: true };
       }
-    } catch (e) { if (!trialWarned) { trialWarned = true; console.error("[trial] Could not read device_trials (did you run the new SQL?): " + e.message); } }
+    } catch (e) { trialLog(req, "database read FAILED: " + e.message); if (!trialWarned) { trialWarned = true; console.error("[trial] Could not read device_trials (did you run the new SQL?): " + e.message); } }
     if (!hit) {
       // First time we see this account on this device: start its trial, unless this address already started too many today
       let tooMany = false;
       try { tooMany = (await store.trialIpCount(req.ip, now - 86400000)) >= TRIAL_PER_IP; } catch (e) { /* count as fine */ }
-      if (tooMany) { trialCache.set(key, { none: true, until: now + 3600000 }); return null; }
+      if (tooMany) { trialLog(req, "REFUSED: too many gifts from this network address today"); trialCache.set(key, { none: true, until: now + 3600000 }); return null; }
+      trialLog(req, "NEW GIFT started");
       hit = { startedAt: now };
     }
-    if (!hit.saved && deviceOk) { try { await store.trialSave({ deviceId: deviceId, ip: req.ip, userId: userId, startedAt: hit.startedAt }); } catch (e) { /* memory copy still works */ } }
+    if (!hit.saved && deviceOk) { try { await store.trialSave({ deviceId: deviceId, ip: req.ip, userId: userId, startedAt: hit.startedAt }); } catch (e) { trialLog(req, "database save FAILED: " + e.message); } }
     if (trialCache.size > 20000) trialCache.clear();
     trialCache.set(key, hit);
   }
