@@ -357,6 +357,7 @@ module.exports = function createStore(options) {
     usageLoad: online ? accounts.usageLoad : async function () { return {}; },
     usageSave: online ? accounts.usageSave : async function () { /* own computer: nothing to save */ },
     trialLoad: online ? accounts.trialLoad : async function () { return null; },
+    trialLoadByUser: online ? accounts.trialLoadByUser : async function () { return null; },
     trialSave: online ? accounts.trialSave : async function () { /* own computer */ },
     trialIpCount: online ? accounts.trialIpCount : async function () { return 0; },
     ensureBucket: ensureBucket
